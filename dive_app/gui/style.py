@@ -145,7 +145,12 @@ def 外観を適用(設定):
         QFrame#settingsRule {{ background: {枠}; }}
         QPushButton#sidebarToggle {{ background: transparent; border: 1px solid {枠}; border-radius: 10px; padding: 0; }}
         QPushButton#sidebarToggle:hover {{ background: {選択}; border-color: {選択枠}; }}
-        QLabel#brand {{ font-size: 13pt; font-weight: 700; }}
+        QLabel#brand, QLabel#settingsBrand, QLabel#aboutBrand {{
+            font-family: "Segoe UI", "Arial", sans-serif; font-weight: 900;
+        }}
+        QLabel#brand {{ font-size: 25px; }}
+        QLabel#settingsBrand {{ font-size: 20px; }}
+        QLabel#aboutBrand {{ font-size: 32px; }}
         QLabel#sidebarVersion {{ color: {補助}; font-size: 8pt; }}
         QFrame#filterHighlight {{ background: {選択}; border-radius: 7px; }}
         QToolButton#filterArrow {{ background: transparent; padding: 0; border: none; }}
@@ -297,6 +302,7 @@ XP配色 = """
 QWidget#sidebar { background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #dcecff,stop:1 #96b9ee); border-right:1px solid #7196cf; }
 QLabel#heading, QLabel#brand { color:white; border-radius:5px; padding:3px 7px;
     background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #5195ff,stop:0.2 #0869f6,stop:0.8 #0954d6,stop:1 #02389e); }
+QLabel#brand { padding:3px 4px; }
 QPushButton { border:1px solid #33547d; border-radius:4px;
     background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 white,stop:0.8 #f2f1e8,stop:1 #d2ceb9); }
 QPushButton:hover:enabled { border-color:#ec9800; background:#fff7dd; }

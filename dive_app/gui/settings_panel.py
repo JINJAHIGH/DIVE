@@ -80,7 +80,7 @@ class 設定パネル(QDialog):
         self.一覧.setSpacing(4)
         ロゴ = ツールロゴ()
         ロゴ.setFixedSize(24, 24)
-        行 = 横並び(self.一覧, ロゴ, ラベル("DIVE", "section"), None)
+        行 = 横並び(self.一覧, ロゴ, ラベル("DIVE", "settingsBrand"), None)
         行.setContentsMargins(10, 9, 0, 18)
         行.setSpacing(10)
         self.項目 = QButtonGroup(self)

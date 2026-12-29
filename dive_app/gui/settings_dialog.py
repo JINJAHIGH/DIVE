@@ -301,7 +301,7 @@ class 設定画面(設定パネル):
         アイコン.setFixedSize(68, 68)
         中央 = Qt.AlignmentFlag.AlignHCenter
         情報欄.addWidget(アイコン, alignment=中央)
-        情報欄.addWidget(ラベル("DIVE", "heading"), alignment=中央)
+        情報欄.addWidget(ラベル("DIVE", "aboutBrand"), alignment=中央)
         正式名称 = ラベル(APP_FULL_NAME)
         正式名称.setAlignment(Qt.AlignmentFlag.AlignCenter)
         正式名称.setWordWrap(True)

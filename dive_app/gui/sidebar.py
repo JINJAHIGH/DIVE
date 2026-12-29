@@ -380,6 +380,7 @@ class サイドバー(QWidget):
         self.logo.setGeometry(7, 8, 32, 32)
         self.title = ラベル("DIVE", "brand")
         self.title.setParent(self.header)
+        self.title.setIndent(0)
         self.閉じる = QPushButton(self.header)
         self.閉じる.setObjectName("sidebarToggle")
         self.閉じる.setFixedSize(32, 32)
@@ -470,7 +471,7 @@ class サイドバー(QWidget):
         compact = width < 178
         self.header.setFixedHeight(52 + round(40 * max(0, min(1, (178 - width) / 110))))
         self.title.setVisible(not compact)
-        self.title.setGeometry(47, 0, max(0, width - 105), 48)
+        self.title.setGeometry(49, 0, max(0, width - 107), 44)
         progress = (self.header.height() - 52) / 40
         self.閉じる.move(round(7 * progress + (width - 58) * (1 - progress)), round(8 + 46 * progress))
         self.バージョン.setVisible(not compact)
