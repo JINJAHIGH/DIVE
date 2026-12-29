@@ -3,7 +3,7 @@
 Officeを起動せず、Excel・Word・AccessファイルからVBAソースと保存情報を読み取り専用で抽出します。
 VBAの実行、元ファイルの保護変更、Officeへの書き戻しは行いません。
 
-バージョン1.51.26、JSONスキーマ2。ビルド済みのEXEはPythonやOfficeがないPCでも実行できます。
+バージョン1.51.27、JSONスキーマ2。ビルド済みのEXEはPythonやOfficeがないPCでも実行できます。
 
 [VBA2SRC 全機能ガイド（1.13.3版PDF）](docs/VBA2SRC-Complete-Guide-ja.pdf) では、抽出・比較・検索、Gitでの共同作業、設定、CLIとExcel連携までを、画面例と図で説明します。最新のGit操作は下の「Git（BETA）」を参照してください。
 
@@ -195,7 +195,7 @@ PowerShellからは `-Mode Release` / `-Mode Development` で指定できます�
 | --- | --- | --- |
 | 本体 | `dist\VBA2SRC.exe` | 開発用の直接起動、CLI、ドラッグ＆ドロップ |
 | 開発用ランチャー | `dist\launcher\VBA2SRC.exe` | 親フォルダの本体を起動 |
-| リリース用の本体 | リリース先の `VBA2SRC_v1.51.26.exe` | バージョンごとに追加。同じバージョンは上書き不可 |
+| リリース用の本体 | リリース先の `VBA2SRC_v1.51.27.exe` | バージョンごとに追加。同じバージョンは上書き不可 |
 | 配布用ランチャー | 配布先の `VBA2SRC.exe` | リリース先の `VBA2SRC_vX.Y.Z.exe` からバージョン番号が最も大きい本体を起動 |
 
 リリースモードでは `vba2src_config.py` の `リリース先フォルダ` と `配布用フォルダ` に絶対パスまたはUNCパスを指定します。前者にバージョン付き本体を追加し、後者にランチャー `VBA2SRC.exe` を配置します。配布先は開発用の本体やランチャーと別のフォルダにしてください。
