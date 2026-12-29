@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .file_content import 通常ファイル情報
-from .formats import 対応拡張子
+from .formats import アプリ別拡張子, 対応拡張子
 
 
 def 元ファイルの一覧(比較ファイル, 基準, 対象, モード, 対応=None):
@@ -43,10 +43,14 @@ def 元ファイルの一覧(比較ファイル, 基準, 対象, モード, 対�
 
 def ファイル種別(パス):
     拡張子 = パス.suffix.lower()
-    if "Excelシート" in パス.parts or 拡張子 in (".xls", ".xlsx", ".xlsm", ".xlsb"):
+    if "Excelシート" in パス.parts or 拡張子 in アプリ別拡張子["Excel"]:
         return "X", "#188356"
     if "VBAソース" in パス.parts or 拡張子 in (".bas", ".cls", ".frm", ".vba"):
         return "VB", "#6855b7"
+    if 拡張子 in アプリ別拡張子["Word"]:
+        return "W", "#245da6"
+    if 拡張子 in アプリ別拡張子["Access"]:
+        return "A", "#a72b48"
     return {
         ".py": ("Py", "#3372a8"), ".pyw": ("Py", "#3372a8"),
         ".sql": ("SQL", "#0e7995"), ".json": ("{}", "#a56113"),
@@ -54,7 +58,6 @@ def ファイル種別(パス):
         ".ps1": (">_", "#2367b5"), ".csv": ("CSV", "#168067"),
         ".xml": ("<>", "#a84c29"), ".html": ("<>", "#bc4728"),
         ".md": ("M↓", "#596677"), ".txt": ("T", "#69788b"),
-        ".docm": ("W", "#245da6"), ".accdb": ("A", "#a72b48"),
     }.get(拡張子, ("", ""))
 
 

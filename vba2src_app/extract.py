@@ -84,8 +84,6 @@ def 関連付けを取得(アーカイブ, パーツ):
 
 def シート対応を取得(アーカイブ, メイン):
     """ブックと各シートの内部情報から表示名とコードネームの対応を取得する。"""
-    if not メイン.endswith(".xml"):
-        return [], "未対応（バイナリブック）"
     ルート = XMLを解析(アーカイブ.read(メイン))
     関連付け表 = {r["Id"]: r for r in 関連付けを取得(アーカイブ, メイン)}
     シート一覧 = []
@@ -103,10 +101,10 @@ def シート対応を取得(アーカイブ, メイン):
     return シート一覧, "取得済み（未保存コードネームは不明）"
 
 
-def 名前定義を取得(アーカイブ, メイン):
+def 名前定義を取得(アーカイブ, メイン, *, バイナリ=False):
     """セル・範囲・数式・定数の名前定義を保存式のまま取得し、評価しない。"""
     情報 = {"status": "判定不能", "items": [], "diagnostics": [], "part": メイン}
-    if not メイン.endswith(".xml"):
+    if バイナリ:
         情報["status"] = "未対応（バイナリブック）"
         return 情報
     ルート = XMLを解析(アーカイブ.read(メイン))
@@ -362,6 +360,80 @@ def BIFF暗号化を判定(データ):
     return False
 
 
+def シート内容を設定(結果, 読取, *引数):
+    """シートの取得可否はVBAの取得とは独立に記録する。"""
+    if 結果.シート内容状態 == "オフ":
+        return
+    try:
+        結果.シート内容一覧, 結果.ブック保護 = 読取(*引数)
+        不完全 = any(
+            "失敗" in 状態
+            for 行, _, _ in 結果.シート内容一覧
+            for 状態 in 行["項目別取得状態"].values()
+        )
+        結果.シート内容状態 = "一部成功" if 不完全 else 取得済み
+        if 不完全:
+            結果.失敗一覧.append("WORKSHEET_CONTENT_INCOMPLETE")
+    except Exception:
+        結果.シート内容状態 = "読取失敗"
+        結果.失敗一覧.append("WORKSHEET_CONTENT_READ_FAILED")
+        例外を記録("WORKSHEET_CONTENT_READ_FAILED")
+
+
+def 名前定義を設定(結果, 読取, 入力, メイン, **設定):
+    try:
+        結果.名前定義情報 = 読取(入力, メイン, **設定)
+        if 結果.名前定義情報["diagnostics"]:
+            結果.失敗一覧.append("DEFINED_NAMES_INCOMPLETE")
+    except Exception:
+        結果.名前定義情報.update(status="読取失敗", part=メイン)
+        結果.名前定義情報["diagnostics"].append("DEFINED_NAMES_READ_FAILED")
+        結果.失敗一覧.append("DEFINED_NAMES_READ_FAILED")
+        例外を記録("DEFINED_NAMES_READ_FAILED")
+
+
+def BIFF情報を設定(結果, データ, ストリーム):
+    from .worksheet_biff import BIFFを開く, BIFFシートを取得, BIFF名前定義を取得
+
+    try:
+        ブック = BIFFを開く(データ)
+    except Exception:
+        結果.名前定義情報.update(status="読取失敗", part=ストリーム, diagnostics=["DEFINED_NAMES_READ_FAILED"])
+        結果.失敗一覧.append("DEFINED_NAMES_READ_FAILED")
+        if 結果.シート内容状態 != "オフ":
+            結果.シート内容状態 = "読取失敗"
+            結果.失敗一覧.append("WORKSHEET_CONTENT_READ_FAILED")
+        for 対象 in 結果.プロジェクト一覧:
+            対象.シート取得状態 = "読取失敗"
+        例外を記録("BIFF_WORKBOOK_READ_FAILED")
+        return
+    with ブック:
+        名前定義を設定(結果, BIFF名前定義を取得, ブック, ストリーム)
+        シート内容を設定(結果, BIFFシートを取得, データ, ブック)
+        if not 結果.プロジェクト一覧:
+            return
+        # シート内容を保存しない場合も、VBAのコードネームと表示名の対応は取得する。
+        一覧 = 結果.シート内容一覧
+        対応状態 = "取得済み（未保存コードネームは不明）"
+        if 結果.シート内容状態 == "オフ":
+            try:
+                一覧, _ = BIFFシートを取得(データ, ブック, False)
+            except Exception:
+                対応状態 = "読取失敗"
+                結果.失敗一覧.append("SHEET_MAPPING_READ_FAILED")
+                例外を記録("SHEET_MAPPING_READ_FAILED")
+        elif 結果.シート内容状態 == "読取失敗":
+            対応状態 = "読取失敗"
+        if any(行["取得状態"] == "読取失敗" for 行, _, _ in 一覧):
+            対応状態 = "一部取得"
+        for 対象 in 結果.プロジェクト一覧:
+            対象.シート取得状態 = 対応状態
+            対象.シート一覧 = [
+                {"display_name": 行["シート名"], "codename": 行["コードネーム"], "part": ストリーム}
+                for 行, _, _ in 一覧
+            ]
+
+
 def OLE入力を解析(データ, 候補一覧, 結果):
     """OLEの暗号化と内容を確認して、独立したVBAプロジェクトを取得する。"""
     結果.形式 = "OLE"
@@ -373,8 +445,11 @@ def OLE入力を解析(データ, 候補一覧, 結果):
         ブック = next((名前 for 名前 in ("Workbook", "Book") if OLEファイル.exists(名前)), None)
         if ブック:
             # 文書の暗号化メタデータだけを確認し、VBA用候補を復号へ流用しない。
-            Officeファイル = msoffcrypto.OfficeFile(io.BytesIO(データ))
-            if Officeファイル.is_encrypted() or BIFF暗号化を判定(OLEファイル.openstream(ブック).read()):
+            BIFF = OLEファイル.openstream(ブック).read()
+            # 旧形式の Book ストリームは msoffcrypto の識別対象外。両形式で FILEPASS を確認する。
+            if BIFF暗号化を判定(BIFF) or (
+                ブック == "Workbook" and msoffcrypto.OfficeFile(io.BytesIO(データ)).is_encrypted()
+            ):
                 結果.致命的失敗 = True
                 結果.失敗一覧.append("OFFICE_ENCRYPTED_DECRYPTION_REQUIRED")
                 return 結果
@@ -401,16 +476,14 @@ def OLE入力を解析(データ, 候補一覧, 結果):
         結果.致命的失敗 = True
         結果.失敗一覧.append("INPUT_FORMAT_UNSUPPORTED")
         return 結果
-    結果.名前定義情報["status"] = (
-        "未対応（BIFF/OLE）"
-        if ブック
-        else "対象外（Word）"
-        if 結果.形式 == "Word OLE"
-        else "対象外（VBAプロジェクト単体）"
-    )
-    if 結果.形式 == "Word OLE":
+    if ブック:
+        BIFF情報を設定(結果, BIFF, ブック)
+    elif 結果.形式 == "Word OLE":
+        結果.名前定義情報["status"] = "対象外（Word）"
         for 対象プロジェクト in 結果.プロジェクト一覧:
             対象プロジェクト.シート取得状態 = "対象外（Word）"
+    else:
+        結果.名前定義情報["status"] = "対象外（VBAプロジェクト単体）"
 
 
 def OOXML入力を解析(データ, 候補一覧, 結果):
@@ -431,8 +504,13 @@ def OOXML入力を解析(データ, 候補一覧, 結果):
             if p.tag.endswith("}Override")
         }
         既定種別表 = {
-            p.attrib["Extension"]: p.attrib["ContentType"] for p in 種別一覧 if p.tag.endswith("}Default")
+            p.attrib["Extension"].lower(): p.attrib["ContentType"] for p in 種別一覧 if p.tag.endswith("}Default")
         }
+
+        def パーツ種別(名前):
+            # XLSBでは主ブックが bin の既定種別で、シートやVBA側が上書き指定の場合がある。
+            return 上書き種別表.get(名前, 既定種別表.get(posixpath.splitext(名前)[1][1:].lower()))
+
         Office関連付け一覧 = [
             r
             for r in 関連付けを取得(アーカイブ, "")
@@ -441,7 +519,7 @@ def OOXML入力を解析(データ, 候補一覧, 結果):
         if len(Office関連付け一覧) != 1:
             raise 解析エラー("PACKAGE_MAIN_RELATIONSHIP_INVALID")
         メイン = 参照パーツを解決("", Office関連付け一覧[0]["Target"])
-        メイン種別 = 上書き種別表.get(メイン)
+        メイン種別 = パーツ種別(メイン)
         if メイン種別 not in Excelコンテンツ種別 | Wordコンテンツ種別:
             結果.致命的失敗 = True
             結果.失敗一覧.append("INPUT_FORMAT_UNSUPPORTED")
@@ -450,33 +528,14 @@ def OOXML入力を解析(データ, 候補一覧, 結果):
         Excel入力 = メイン種別 in Excelコンテンツ種別
         結果.形式 = "Excel OOXML" if Excel入力 else "Word OOXML"
         if Excel入力:
-            if 結果.シート内容状態 != "オフ":
-                if メイン種別.endswith("+xml"):
-                    try:
-                        結果.シート内容一覧, 結果.ブック保護 = シート内容を取得(アーカイブ, メイン)
-                        不完全 = any(
-                            "失敗" in 状態
-                            for 行, _, _ in 結果.シート内容一覧
-                            for 状態 in 行["項目別取得状態"].values()
-                        )
-                        結果.シート内容状態 = "一部成功" if 不完全 else 取得済み
-                        if 不完全:
-                            結果.失敗一覧.append("WORKSHEET_CONTENT_INCOMPLETE")
-                    except Exception:
-                        結果.シート内容状態 = "読取失敗"
-                        結果.失敗一覧.append("WORKSHEET_CONTENT_READ_FAILED")
-                        例外を記録("WORKSHEET_CONTENT_READ_FAILED")
-                else:
-                    結果.シート内容状態 = "未対応（バイナリブック）"
-            try:
-                結果.名前定義情報 = 名前定義を取得(アーカイブ, メイン)
-                if 結果.名前定義情報["diagnostics"]:
-                    結果.失敗一覧.append("DEFINED_NAMES_INCOMPLETE")
-            except Exception:
-                結果.名前定義情報.update(status="読取失敗", part=メイン)
-                結果.名前定義情報["diagnostics"].append("DEFINED_NAMES_READ_FAILED")
-                結果.失敗一覧.append("DEFINED_NAMES_READ_FAILED")
-                例外を記録("DEFINED_NAMES_READ_FAILED")
+            バイナリ = not メイン種別.endswith("+xml")
+            if バイナリ:
+                from .xlsb import XLSBシート内容を取得, XLSBシート対応を取得
+
+                シート内容を設定(結果, XLSBシート内容を取得, アーカイブ, メイン)
+            else:
+                シート内容を設定(結果, シート内容を取得, アーカイブ, メイン)
+            名前定義を設定(結果, 名前定義を取得, アーカイブ, メイン, バイナリ=バイナリ)
         else:
             結果.名前定義情報["status"] = "対象外（Word）"
             if XMLを解析(アーカイブ.read(メイン)).tag not in (
@@ -487,8 +546,7 @@ def OOXML入力を解析(データ, 候補一覧, 結果):
         VBAパーツ一覧 = {
             名前
             for 名前 in 名前一覧
-            if 上書き種別表.get(名前, 既定種別表.get(名前.rsplit(".", 1)[-1]))
-            == "application/vnd.ms-office.vbaProject"
+            if パーツ種別(名前) == "application/vnd.ms-office.vbaProject"
         }
         VBAパーツ一覧.update(
             名前
@@ -514,9 +572,10 @@ def OOXML入力を解析(データ, 候補一覧, 結果):
                 VBAパーツ一覧.add(名前)
                 結果.失敗一覧.append("PACKAGE_VBA_UNDECLARED")
         シート一覧, シート取得状態 = [], "対象外（Word）"
-        if Excel入力:
+        if Excel入力 and (not バイナリ or VBAパーツ一覧):
             try:
-                シート一覧, シート取得状態 = シート対応を取得(アーカイブ, メイン)
+                対応を取得 = XLSBシート対応を取得 if バイナリ else シート対応を取得
+                シート一覧, シート取得状態 = 対応を取得(アーカイブ, メイン)
             except Exception:
                 シート一覧, シート取得状態 = [], "読取失敗"
                 結果.失敗一覧.append("SHEET_MAPPING_READ_FAILED")

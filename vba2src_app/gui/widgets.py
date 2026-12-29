@@ -22,11 +22,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..formats import アプリ別拡張子
 from .style import コード書体
 
-対応形式 = (
-    "Excel (*.xlsx *.xlsm *.xls *.xla *.xlsb *.xltm *.xlam *.xltx);;"
-    "Word (*.docx *.docm *.dotx *.dotm *.doc *.dot);;Access (*.accdb *.mdb)"
+対応形式 = ";;".join(
+    f"{名前} ({' '.join('*' + 拡張子 for 拡張子 in 一覧)})" for 名前, 一覧 in アプリ別拡張子.items()
 )
 全形式 = "すべてのファイル (*)"
 

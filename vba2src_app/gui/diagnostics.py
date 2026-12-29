@@ -12,6 +12,7 @@ from ..console import 表示値
     "DEFINED_NAME_CHILD_ELEMENT": "名前定義の書式が想定と異なり、参照式を完全には確認できませんでした。",
     "DEFINED_NAME_DUPLICATE": "同じ適用範囲に同名の名前定義が重複しています。",
     "DEFINED_NAME_HIDDEN_INVALID": "名前定義の非表示設定が不正です。",
+    "DEFINED_NAME_FORMULA_READ_FAILED": "名前定義の参照式を復元できませんでした。",
     "DEFINED_NAME_NAME_MISSING": "名前が保存されていない名前定義があります。",
     "DEFINED_NAME_SCOPE_INVALID": "名前定義の適用先シートを特定できませんでした。",
     "SHEET_MAPPING_READ_FAILED": "シートの表示名とコードネームの対応を取得できませんでした。",

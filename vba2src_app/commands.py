@@ -30,6 +30,7 @@ def コマンド解析器(解析器, 版):
     入力(抽出)
     出力(抽出)
     抽出設定(抽出)
+    抽出.add_argument("--sheets", action="store_true", help="Excelシートの内容を取得")
 
     情報 = sub.add_parser("inspect", help="VBAソース以外の抽出情報を取得")
     入力(情報, 複数=False)
@@ -43,6 +44,7 @@ def コマンド解析器(解析器, 版):
     比較.add_argument("--name", default="", help="保存比較のフォルダ名")
     比較.add_argument("--all-files", action="store_true", help="--html で出力するレポートを全件表示で開く")
     抽出設定(比較)
+    比較.add_argument("--sheets", action="store_true", help="Excelシートの内容も比較")
 
     検索 = sub.add_parser("search", help="Officeファイルから情報を抽出して検索")
     入力(検索)
@@ -100,7 +102,8 @@ def 抽出(引数):
 
     結果 = []
     for パス in 入力パス(引数):
-        実行 = 抽出を実行(パス, 引数.output, 詳細ログ=引数.debug_log, 種類別出力=引数.group_by_type)
+        実行 = 抽出を実行(パス, 引数.output, 詳細ログ=引数.debug_log, 種類別出力=引数.group_by_type,
+                       シートを含む=引数.sheets)
         if 実行.終了コード == 130:
             return 130, {"files": 結果, "message": 実行.メッセージ}
         結果.append({"path": パス, "exit_code": 実行.終了コード, "output": str(実行.フォルダ) if 実行.フォルダ else None,
@@ -186,7 +189,8 @@ def 比較(引数):
         HTML保存先を確認(引数.html)
         入力を上書きしない(引数.html, 入力)
     記録 = 比較を実行("\n".join(入力), 比較モード[引数.mode],
-                 引数.output, 引数.name, lambda _: None, まとめ=引数.group_by_type, 詳細ログ=引数.debug_log)
+                 引数.output, 引数.name, lambda _: None, まとめ=引数.group_by_type, 詳細ログ=引数.debug_log,
+                 シートを含む=引数.sheets)
     HTML = 引数.html
     if HTML:
         HTML.parent.mkdir(parents=True, exist_ok=True)

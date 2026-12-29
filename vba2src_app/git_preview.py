@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from .batch import Officeを抽出
 from .diff_rows import 差分項目, 抽出内容の差分
 from .file_content import 内容を読む
-from .formats import 対応拡張子
+from .formats import 対応拡張子, 拡張子別アプリ
 
 状態名 = {"?": "未追跡", "A": "追加", "M": "変更", "D": "削除", "R": "名前変更", "C": "コピー", "T": "種類変更"}
 
@@ -87,12 +87,7 @@ def Officeアプリ名(パス, 形式):
     if アプリ in ("Excel", "Word", "Access"):
         return アプリ
     # 汎用OLEなどホストを特定できない形式では、選択された拡張子を使う。
-    拡張子 = パス.suffix.lower()
-    if 拡張子 in (".accdb", ".mdb"):
-        return "Access"
-    if 拡張子 in (".doc", ".docm", ".docx", ".dot", ".dotm", ".dotx"):
-        return "Word"
-    return "Excel" if 拡張子 in 対応拡張子 else "Office"
+    return 拡張子別アプリ.get(パス.suffix.lower(), "Office")
 
 
 def 表示用の行(項目):

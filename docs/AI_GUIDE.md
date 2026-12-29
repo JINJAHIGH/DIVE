@@ -66,19 +66,20 @@ python vba2src.py "C:\Work\売上集計 (月次).xlsm" -o "C:\Work\抽出結果"
 
 | 入力 | 読み取れる情報 |
 | --- | --- |
-| Excel | VBA プロジェクトを含む OOXML、BIFF/OLE、バイナリブックの保存済みソース。XML 形式のブックでは名前定義とシート表示名・コードネームの対応も取得を試みる |
+| Excel | OOXML、BIFF/OLE、XLSB の保存済み VBA ソースと、シート表示名・コードネームの対応。シート内容を含めると、シート順、表示状態、セル値、結合範囲も取得する |
 | Word | OOXML の `.docm` / `.dotm`、VBA なしの `.docx` / `.dotx`、対応する Word 97 以降の OLE（`.doc` / `.dot`）。`ThisDocument` はドキュメントモジュールとして扱う |
-| Access | Jet 4 / ACE の対応する `MSysAccessStorage` を持つ `.mdb` / `.accdb`。フォームやレポートの VBA は保存された Document 宣言に基づいて分類する |
+| Access | Jet 4 / ACE の対応する `MSysAccessStorage` を持つ `.mdb` / `.accdb`。フォームやレポートの VBA は保存された Document / DocClass 宣言に基づいて分類する |
 
 共通の取得対象は、モジュール本文・Attribute・種別、プロジェクト情報、条件付きコンパイル引数、保存参照設定、VBA プロジェクト保護情報です。ユーザーフォームでは、コードに加えて一部の保存プロパティとコントロール情報を取得します。入力形式はファイルのシグネチャと内部構造から判定します。GUI の参照や比較・検索の絞り込みには対応する拡張子を使います。
 
-拡張子の一覧は、Excel が `.xlsx`、`.xlsm`、`.xls`、`.xla`、`.xlsb`、`.xltm`、`.xlam`、`.xltx`、Word が `.docx`、`.docm`、`.dotx`、`.dotm`、`.doc`、`.dot`、Access が `.accdb`、`.mdb` です。
+拡張子の一覧は、Excel が `.xlsx`、`.xlsm`、`.xls`、`.xlt`、`.xla`、`.xlsb`、`.xltm`、`.xlam`、`.xltx`、Word が `.docx`、`.docm`、`.dotx`、`.dotm`、`.doc`、`.dot`、Access が `.accdb`、`.mdb` です。
 
-- **Excel** の名前定義は、ブックまたはシートの範囲、保存式、コメント、非表示属性、元順序などを取得します。`localSheetId` は 0 始まりのシート位置です。保存式は文字列として扱い、計算や外部接続の確認は行いません。`#REF!` や組み込みの印刷範囲も記録します。
+- **Excel** の XML 形式では、名前定義の適用範囲、保存式、コメント、非表示属性、元順序などを取得します。`localSheetId` は 0 始まりのシート位置です。保存式は文字列として扱い、計算や外部接続の確認は行いません。`#REF!` や組み込みの印刷範囲も記録します。
+- **BIFF** では名前定義とセル数式の復元も試みます。**XLSB** の数式セルは保存済みの計算結果だけを記録します。どちらも計算結果は定数と区別し、比較対象から除外します。形式ごとに取得できない項目はシート一覧の「項目別取得状態」で確認してください。
 - **Word** の OOXML では Content Types と Relationships から主文書と VBA パーツを解決します。OLE 形式では WordDocument の FIB と暗号化を先に検査します。
 - **Access** ではカタログの現行 `MSysAccessStorage` を参照し、長値はストリームごとに復元します。破損したモジュールを診断し、残りの情報を回収できる場合があります。Word と Access の Excel 固有の名前定義・シート関連項目は「対象外」です。
 - **参照設定と保護状態** は保存情報を扱います。参照先の LIBID、GUID、版、パス、順序を保持し、現在 PC 上の参照解決や暗黙のホスト参照の補完は範囲外です。プロジェクト保護の候補照合と、Office ファイル全体の暗号化は別です。全体の復号が必要な入力は失敗として扱います。
-- **取得範囲外** には VBA の実行・書き戻し、完全な `.frm/.frx` やフォームデザインの復元、Access のフォーム／レポートのデザイン・テーブル・クエリ・データ・Access マクロ、PowerPoint、コンパイル済み p-code やソースのない `.mde/.accde` からのソース復元が含まれます。Jet 3 や Access 2000 の旧ストレージ、BIFF／XLSB の名前定義やシート表示名対応、Excel のセル値・セル数式やテーブル名、XVBA 設定の生成も取得範囲外です。
+- **取得範囲外** には VBA の実行・書き戻し、完全な `.frm/.frx` やフォームデザインの復元、Access のフォーム／レポートのデザイン・テーブル・クエリ・データ・Access マクロ、PowerPoint、コンパイル済み p-code やソースのない `.mde/.accde` からのソース復元が含まれます。Jet 3 や Access 2000 の旧ストレージ、XLSB の名前定義、Excel のテーブル名、XVBA 設定の生成も取得範囲外です。
 
 ## 結果の保存場所
 
@@ -508,7 +509,7 @@ Windows で Python 3.13 以上を用意し、リポジトリ直下から次を�
 
 `-Python指定` の既定は PATH 上の `python` です。Python ランチャーのバージョン番号や、仮想環境の実行ファイルのパスも指定できます。モードが決まると自動で依存関係を確認します。追加・変更が必要なライブラリは間接依存を含めて一件ずつ確認します。
 
-固定バージョンは `requirements.txt` と `requirements-build.txt` を参照します。実行依存は oletools、olefile、msoffcrypto-tool、pyOpenVBA、PySide6-Essentials、shiboken6 です。ビルドは PyInstaller を使用します。ビルドスクリプトは依存のバージョン・読込と pip の整合性を確認し、ビルドと `--version` による起動確認を実施します。本体は `dist/VBA2SRC.exe`、開発用ランチャーは `dist/launcher/VBA2SRC.exe`、ログは `build/logs/` に出力します。リリース時はバージョン付き本体を `リリース先フォルダ` に、ランチャー `VBA2SRC.exe` と同梱文書を `配布用フォルダ` に配置します。既存のランチャーは上書きしません。ビルドスクリプトの終了コードは成功 `0`、失敗 `1`、中止 `130` です。
+固定バージョンは `requirements.txt` と `requirements-build.txt` を参照します。実行依存は oletools、olefile、msoffcrypto-tool、pyOpenVBA、xlrd、PySide6-Essentials、shiboken6 です。ビルドは PyInstaller を使用します。ビルドスクリプトは依存のバージョン・読込と pip の整合性を確認し、ビルドと `--version` による起動確認を実施します。本体は `dist/VBA2SRC.exe`、開発用ランチャーは `dist/launcher/VBA2SRC.exe`、ログは `build/logs/` に出力します。リリース時はバージョン付き本体を `リリース先フォルダ` に、ランチャー `VBA2SRC.exe` と同梱文書を `配布用フォルダ` に配置します。既存のランチャーは上書きしません。ビルドスクリプトの終了コードは成功 `0`、失敗 `1`、中止 `130` です。
 
 Windows x64 版には Python と、Qt WidgetsおよびWindowsでの表示に必要なQtライブラリを同梱します。`vba2src_config.py` はビルド時にEXEへ取り込まれ、設定変更は再ビルドで反映します。Git機能では、PATH上または `Git実行ファイル` で指定されたGitを使用します。パッケージ構成は [PyInstaller 定義](../VBA2SRC.spec) にあります。
 

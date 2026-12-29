@@ -62,6 +62,7 @@ def メイン():
         "oletools.olevba",
         "msoffcrypto",
         "pyopenvba.access.database",
+        "xlrd.formula",
         "PySide6.QtWidgets",
         "pygments.lexers",
         "cryptography.hazmat.bindings._rust",

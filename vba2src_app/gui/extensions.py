@@ -6,13 +6,14 @@ from threading import Event, Thread
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtWidgets import QGridLayout, QWidget
 
+from ..formats import アプリ別拡張子
 from .widgets import ラベル
 
-種類 = (
-    ("Excel", ".xlsx .xlsm .xls .xla .xlsb .xltm .xlam .xltx", "#15834d", "#63df9a"),
-    ("Word", ".docx .docm .dotx .dotm .doc .dot", "#2167cc", "#7abaff"),
-    ("Access", ".accdb .mdb", "#ce2978", "#ff88bb"),
-)
+強調色 = {
+    "Excel": ("#15834d", "#63df9a"),
+    "Word": ("#2167cc", "#7abaff"),
+    "Access": ("#ce2978", "#ff88bb"),
+}
 
 
 class 対応形式欄(QWidget):
@@ -27,9 +28,9 @@ class 対応形式欄(QWidget):
         配置.setContentsMargins(0, 0, 0, 0)
         配置.setColumnStretch(1, 1)
         self.一覧 = []
-        for i, (名前, 拡張子, *_) in enumerate(種類):
+        for i, (名前, 拡張子) in enumerate(アプリ別拡張子.items()):
             配置.addWidget(ラベル(名前, "muted"), i, 0)
-            欄 = ラベル(拡張子, "muted")
+            欄 = ラベル(" ".join(拡張子), "muted")
             欄.setWordWrap(True)
             欄.setTextFormat(Qt.TextFormat.RichText)
             配置.addWidget(欄, i, 1)
@@ -86,6 +87,7 @@ class 対応形式欄(QWidget):
             return
         self.検出 = 検出
         dark = self.palette().base().color().lightness() < 128
-        for 欄, (_, 拡張子, 明, 暗) in zip(self.一覧, 種類, strict=True):
+        for 欄, (名前, 拡張子) in zip(self.一覧, アプリ別拡張子.items(), strict=True):
+            明, 暗 = 強調色[名前]
             欄.setText("  ".join(f'<b style="color:{暗 if dark else 明}">{ext}</b>' if ext in 検出 else ext
-                                for ext in 拡張子.split()))
+                                for ext in 拡張子))
