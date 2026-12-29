@@ -130,7 +130,7 @@ def ランチャーをビルド(リリース先=None):
     ルート = Path(__file__).resolve().parent
     with TemporaryDirectory(prefix="DIVE-launcher-") as 作業先:
         作業 = Path(作業先)
-        shutil.copyfile(ルート / "assets/fontawesome/app.ico", 作業 / "app.ico")
+        shutil.copyfile(ルート / "assets/app.ico", 作業 / "app.ico")
         # 共有パスはソースやコマンドに展開せず、UTF-8リソースとしてそのまま収録する。
         (作業 / "release.txt").write_text(str(リリース先 or ""), encoding="utf-8")
         (作業 / "Version.cs").write_text(

@@ -5,7 +5,7 @@ from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, QSignalBlocker, Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QPainter, QPainterPath, QPalette, QPen, QTextOption
+from PySide6.QtGui import QDesktopServices, QPainter, QPalette, QTextOption
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
@@ -83,47 +83,13 @@ def ボタン(名前, 処理, *, 強調=False, 説明=""):
 
 
 class ツールロゴ(QWidget):
-    """テーマのアクセント色に合わせて、書類とコード記号を描く。"""
+    """設定とサイドバーに、背景が透ける三層マークを描く。"""
 
     def paintEvent(self, イベント):
-        if getattr(self, "classic", None):
-            from .classic_icons import 描く
-            with QPainter(self) as painter:
-                描く(painter, self.classic, "logo", QRectF(self.rect()))
-            return
-        背景 = self.palette().color(QPalette.ColorRole.Accent)
-        前景 = Qt.GlobalColor.white if 背景.lightness() < 160 else Qt.GlobalColor.black
+        from .icon_button import draw_icon
+
         with QPainter(self) as 筆:
-            筆.setRenderHint(QPainter.RenderHint.Antialiasing)
-            筆.scale(self.width() / 32, self.height() / 32)
-            筆.setPen(Qt.PenStyle.NoPen)
-            筆.setBrush(背景)
-            筆.drawRoundedRect(QRectF(0, 0, 32, 32), 6, 6)
-            書類 = QPainterPath()
-            書類.moveTo(11, 5.5)
-            書類.lineTo(17.5, 5.5)
-            書類.lineTo(17.5, 10.5)
-            書類.quadTo(17.5, 12.5, 19.5, 12.5)
-            書類.lineTo(24, 12.5)
-            書類.lineTo(24, 23.5)
-            書類.quadTo(24, 26.5, 21, 26.5)
-            書類.lineTo(11, 26.5)
-            書類.quadTo(8, 26.5, 8, 23.5)
-            書類.lineTo(8, 8.5)
-            書類.quadTo(8, 5.5, 11, 5.5)
-            書類.moveTo(19, 5.5)
-            書類.lineTo(24, 11)
-            書類.lineTo(19, 11)
-            書類.closeSubpath()
-            筆.fillPath(書類, 前景)
-            筆.setPen(QPen(背景, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
-            記号 = QPainterPath()
-            for 向き in (-1, 1):
-                記号.moveTo(16 + 2 * 向き, 16.5)
-                記号.lineTo(16 + 4.25 * 向き, 18.75)
-                記号.lineTo(16 + 2 * 向き, 21)
-            筆.setBrush(Qt.BrushStyle.NoBrush)
-            筆.drawPath(記号)
+            draw_icon(筆, "dive", self.palette().color(QPalette.ColorRole.Accent), QRectF(self.rect()))
 
 
 class ページ見出し(QLabel):

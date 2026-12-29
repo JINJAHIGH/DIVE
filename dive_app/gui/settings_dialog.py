@@ -322,7 +322,7 @@ class 設定画面(設定パネル):
         情報欄.addWidget(self.更新欄)
         self.更新欄.hide()
         親.更新.手動結果.connect(self.確認結果を表示)
-        self.ページを追加("DIVE について", "file-code", 情報)
+        self.ページを追加("DIVE について", "dive", 情報)
         self.一覧.addStretch()
 
     def 確認結果を表示(self, 印, 文, 版):

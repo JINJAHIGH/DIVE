@@ -64,7 +64,8 @@ for ディレクトリ in (Path(sys.base_prefix), Path(sys.base_prefix) / "abi3t
 for 名前 in ("oletools", "olefile", "msoffcrypto-tool", "cryptography", "pyOpenVBA", "Pygments"):
     同梱データ += copy_metadata(名前)
 同梱データ += [("dive_app/assets/fontawesome/icons.json", "dive_app/assets/fontawesome")]
-同梱データ += [("dive_app/assets/fontawesome/app.ico", "dive_app/assets/fontawesome")]
+同梱データ += [("dive_app/assets/app.ico", "dive_app/assets")]
+同梱データ += [("dive_app/assets/DIVE.svg", "dive_app/assets")]
 同梱データ += [("dive_app/assets/report/*", "dive_app/assets/report")]
 同梱データ += [("dive_app/assets/help/*.png", "dive_app/assets/help")]
 # ── 2. ウィンドウ版の単一EXE ──────────────────────────────
@@ -80,5 +81,5 @@ Pythonアーカイブ = PYZ(解析定義.pure)
     解析定義.binaries, 解析定義.datas,
     name="DIVE",
     debug=False, bootloader_ignore_signals=False, strip=False, upx=False,
-    console=False, disable_windowed_traceback=True, icon="dive_app/assets/fontawesome/app.ico",
+    console=False, disable_windowed_traceback=True, icon="dive_app/assets/app.ico",
 )

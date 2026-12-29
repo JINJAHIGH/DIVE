@@ -58,20 +58,7 @@ def 描画器(theme, symbol):
     for key, (light, dark) in colors.items():
         gloss = '<stop offset=".48" stop-color="#76b7e2"/><stop offset=".52" stop-color="'+dark+'"/>' if theme == "win7" and key in ("steel", "blue") else ""
         defs += f'<linearGradient id="{key}" x2="0" y2="1"><stop stop-color="{light}"/>{gloss}<stop offset="1" stop-color="{dark}"/></linearGradient>'
-    if symbol == "logo":
-        body = ""
-        if theme == "win7":
-            body = '<circle cx="16" cy="16" r="15" stroke="#053970" fill="url(#blue)"/><ellipse cx="16" cy="9" rx="11" ry="6" fill="#fff" opacity=".38"/>'
-        scale = .66 if theme == "win7" else .94
-        body += f'<g transform="translate(16 16) scale({scale}) translate(-16 -16) skewX(-12)">'
-        for i, color in enumerate(("#f54a21", "#88c929", "#149fea", "#ffcb19")):
-            x, y = 5 + 14*(i%2), 4 + 13*(i//2)
-            curve = "4-2 9-2 13 0" if i%2==0 else "5 2 9 2 13 0"
-            back = "-4-2-9-2-13 0" if i%2==0 else "-4 2-8 2-13 0"
-            body += f'<path d="M{x} {y}c{curve}v12c{back}z" fill="{color}" stroke="white" stroke-width=".6"/>'
-        body += '</g>'
-    else:
-        body = 図形[symbol]
+    body = 図形[symbol]
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs>{defs}</defs>{body}</svg>'
     return QSvgRenderer(svg.encode())
 

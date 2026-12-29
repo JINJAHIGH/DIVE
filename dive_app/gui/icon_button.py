@@ -1,7 +1,8 @@
-"""Font Awesome Free 6.7.2の輪郭を、SVGで表示する。"""
+"""DIVEのロゴとFont Awesome Free 6.7.2のアイコンをSVGで表示する。"""
 
 from functools import lru_cache
 from html import escape
+from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QMimeData, QRectF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
@@ -19,8 +20,15 @@ def アイコンのヒント(ボタン, 名前, 説明=""):
     ボタン.setToolTip(f"<b>{escape(名前)}</b>{補足}")
 
 
+@lru_cache(maxsize=1)
+def ロゴの原図():
+    return (Path(__file__).resolve().parents[1] / "assets/DIVE.svg").read_text(encoding="utf-8")
+
+
 @lru_cache(maxsize=160)
 def renderer(name, color):
+    if name == "dive":
+        return QSvgRenderer(ロゴの原図().replace("currentColor", color).encode())
     return QSvgRenderer(svg(name, color).encode())
 
 

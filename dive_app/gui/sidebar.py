@@ -433,7 +433,6 @@ class サイドバー(QWidget):
 
     def 外観を表示(self, ダーク, animate=False, theme=None):
         self.classic = theme if theme in ("xp", "win7") else None
-        self.logo.classic = self.classic
         self.logo.update()
         self.外観.set_theme(ダーク, animate)
         self.開閉表示()

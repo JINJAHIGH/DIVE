@@ -136,11 +136,14 @@ def 起動完了を通知(画面=None):
         画面.repaint()
         if getattr(画面, "ホスト", None) is not None:
             ロゴ = 画面.サイドバー.logo
-            中心 = ロゴ.mapTo(画面, ロゴ.rect().center())
+            左上 = ロゴ.mapTo(画面, ロゴ.rect().topLeft())
             倍率 = 画面.devicePixelRatioF()
+            中心X = round((左上.x() + ロゴ.width() / 2) * 倍率)
+            中心Y = round((左上.y() + ロゴ.height() / 2) * 倍率)
             with mmap.mmap(-1, 32, tagname=名前 + "-Host") as 共有:
-                struct.pack_into("<Qiii", 共有, 8, int(画面.winId()),
-                                 round(中心.x() * 倍率), round(中心.y() * 倍率), round(ロゴ.width() * 倍率))
+                # 最後の4バイトで着地先の色を渡す。従来のランチャーは位置と幅だけを使う。
+                struct.pack_into("<QiiiI", 共有, 8, int(画面.winId()), 中心X, 中心Y,
+                                 round(ロゴ.width() * 倍率), ロゴ.palette().accent().color().rgb())
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.OpenEventW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
     kernel.OpenEventW.restype = wintypes.HANDLE

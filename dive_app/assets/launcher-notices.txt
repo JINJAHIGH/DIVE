@@ -1,4 +1,5 @@
-The executable icon and animated document are adapted from Font Awesome Free 6.7.2 file-code
-by Fonticons, Inc. Color, size, padding and background have been changed.
+DIVE uses an original three-layer logo for its application icon and startup animation.
+The file-code icon in the interface is adapted from Font Awesome Free 6.7.2
+by Fonticons, Inc. Its color, size and padding have been changed.
 https://github.com/FortAwesome/Font-Awesome/blob/6.7.2/svgs/solid/file-code.svg
 https://creativecommons.org/licenses/by/4.0/

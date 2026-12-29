@@ -14,7 +14,8 @@ using Microsoft.Win32;
 
 internal static class OpeningAnimation
 {
-    const int DatabaseMark = 1;
+    static readonly Color Light = Color.FromArgb(247, 247, 250);
+    static readonly Color Dark = Color.FromArgb(11, 20, 36);
 
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
@@ -43,7 +44,7 @@ internal static class OpeningAnimation
         try
         {
             string path = Path.Combine(Path.GetTempPath(), "DIVE", "settings.json");
-            if (!File.Exists(path)) return Color.White;
+            if (!File.Exists(path)) return Light;
             var settings = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(path));
             object value;
             if (settings != null)
@@ -51,15 +52,15 @@ internal static class OpeningAnimation
                 if (settings.TryGetValue("アニメーション", out value) && value is bool) animate = (bool)value;
                 if (settings.TryGetValue("外観", out value))
                 {
-                    if (Equals(value, "dark")) return Color.Black;
+                    if (Equals(value, "dark")) return Dark;
                     if (Equals(value, "auto") && Equals(Registry.GetValue(
                         @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-                        "AppsUseLightTheme", 1), 0)) return Color.Black;
+                        "AppsUseLightTheme", 1), 0)) return Dark;
                 }
             }
         }
         catch (Exception error) { Debug.WriteLine(error); } // 設定の復旧案内は本体で行う。
-        return Color.White;
+        return Light;
     }
 
     static float Unit(double x) { return (float)Math.Max(0, Math.Min(1, x)); }
@@ -69,240 +70,249 @@ internal static class OpeningAnimation
         return u * u * (3 - 2 * u);
     }
 
-    // アニメーションの時刻は常に起動からの秒数。遅いフレームでもコマを溜めない。
+    // 起動からの実時間を使うので、描画が遅れてもコマを溜めない。
     internal sealed class Motion
     {
-        const double Intro = .56, Hold = .36, Flow = .72, Step = Hold + Flow;
-        readonly Ink ink = new Ink();
-        double landing = double.PositiveInfinity;
-        double readyTime = double.PositiveInfinity;
-        int returnStep = int.MaxValue;
+        readonly Color color;
+        Color target;
+        double ready = double.PositiveInfinity, landing = double.PositiveInfinity;
+        double speed = 1;
 
-        public void Ready(double now)
+        public Motion(Color color)
         {
-            if (!double.IsInfinity(landing)) return;
-            // 雫が離れた瞬間なら行き先だけ変更できる。合流中なら次の分離を待つ。
-            int step = Math.Max(0, (int)Math.Floor((now - Intro + Flow / 2) / Step));
-            double start = Intro + step * Step;
-            if (step % 4 == 0 && now <= start + Hold)
-                landing = Math.Max(now, start + .08);
-            else
-            {
-                returnStep = step + 1;
-                readyTime = now;
-                landing = now + (start + Step - now) / 1.35 + .09;
-            }
+            this.color = target = color;
+        }
+
+        public void Ready(double now, int accent)
+        {
+            if (!double.IsInfinity(ready)) return;
+            if (accent != 0) target = Color.FromArgb(accent);
+            ready = now;
+            // 初回は三層の完成まで、以降は進行中の一段が着地するまで。待ち時間に上限を設ける。
+            double within = now % Cycle;
+            double remaining = now < Complete ? Complete - now :
+                (within >= Beat * 3 ? 0 : Beat - within % Beat);
+            speed = Math.Max(1, remaining / 1.08);
+            landing = now + remaining / speed;
+        }
+
+        double AnimationTime(double now)
+        {
+            if (now >= landing) return Complete;
+            return now < ready ? now : ready + (now - ready) * speed;
         }
 
         public float Travel(double now) { return Ease((now - landing) / .52); }
 
-        public void Draw(Graphics g, float center, float size, double now)
+        Color TravelColor(float t)
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            // 書類が跳ねて着地してから、無地の内側に最初の記号を出す。
-            float u = Unit(now / .38) - 1;
-            float pop = 1 + u * u * (2.65f * u + 1.65f);
-            if (pop <= .001f) return;
-            g.TranslateTransform(center, center + size * (1 - pop) * .20f);
-            g.ScaleTransform(size * pop / 64, size * pop / 64);
-            g.TranslateTransform(-32, -32);
-            DrawFile(g);
-            float reveal = Ease((now - .28) / (Intro - .28));
-            if (reveal <= 0) return;
-            g.TranslateTransform(32, 37.3f);
-            if (now >= landing) { DrawMark(g, 0); return; }
-            double elapsed = Math.Max(0, now - Intro) + .35 * Math.Max(0, now - readyTime);
-            int step = (int)(elapsed / Step);
-            float flow = Unit((elapsed - step * Step - Hold) / Flow);
-            int from = step % 4, to = step + 1 >= returnStep ? 0 : (step + 1) % 4;
-            if (step >= returnStep) { DrawMark(g, 0); return; }
-            if (reveal < 1)
-            {
-                g.ScaleTransform(reveal, reveal);
-                ink.Draw(g, 0, .5f + .5f * reveal);
-            }
-            else if (flow == 0) DrawMark(g, from);
-            else ink.Draw(g, flow < .5f ? from : to, flow);
+            if (t <= 0) return color;
+            return Color.FromArgb((int)Mix(color.R, target.R, t),
+                (int)Mix(color.G, target.G, t), (int)Mix(color.B, target.B, t));
         }
-    }
 
-    // 記号のインクを粒子に分け、近い粒子の密度を足し合わせて一つの輪郭にする。
-    // 液滴どうしが近づくと細い首ができ、離れると自然にちぎれる。
-    sealed class Ink
-    {
-        const int Pixels = 112, Scale = 4;
-        static readonly PointF[] Drops = {
-            new PointF(-7.8f, -5), new PointF(6.1f, -6.3f), new PointF(.4f, .6f),
-            new PointF(-6.2f, 6.5f), new PointF(8.5f, 5.1f)
-        };
-        static readonly float[] Radius = { 4.3f, 3.6f, 4.9f, 3.3f, 3.9f };
-        readonly List<PointF>[][] shapes = new List<PointF>[4][];
-        readonly float[] density = new float[Pixels * Pixels];
-        readonly int[] pixels = new int[Pixels * Pixels];
-
-        static List<PointF>[] Sample(int index)
+        static float Mix(float a, float b, float t) { return a + (b - a) * t; }
+        static float Pop(double t)
         {
-            var groups = new List<PointF>[Drops.Length];
-            for (int i = 0; i < groups.Length; i++) groups[i] = new List<PointF>();
-            using (var mask = new Bitmap(48, 48))
+            float u = Unit(t) - 1;
+            return 1 + u * u * (2.9f * u + 1.9f);
+        }
+
+        // assets/DIVE.svg の32単位の中心を基準に、上面・中段・下段の順に定義。
+        static readonly float[] Level = { -7, 1.1f, 8.65f };
+
+        // 表示順。左右の切り替えと三層の更新は記号の数に依存させない。
+        enum Mark { File, Git, Sql, Excel, Code, Word, Search, Exe, Compare, Python }
+        static readonly Mark[] Order = (Mark[])Enum.GetValues(typeof(Mark));
+
+        // 書類の折り返しと外形は共通。小さいときも崩れないよう文字も線で描く。
+        static void DrawDocument(Graphics g, Pen p, Mark mark)
+        {
+            using (var file = new GraphicsPath())
             {
-                float center = 24;
-                using (var g = Graphics.FromImage(mask))
+                file.AddLine(-6, -10, 2, -10);
+                file.AddLine(2, -10, 8, -4);
+                file.AddArc(4, 6, 4, 4, 0, 90);
+                file.AddArc(-8, 6, 4, 4, 90, 90);
+                file.AddArc(-8, -10, 4, 4, 180, 90);
+                file.CloseFigure();
+                g.DrawPath(p, file);
+                g.DrawLines(p, new[] { new PointF(2, -10), new PointF(2, -4), new PointF(8, -4) });
+            }
+            p.Width = 1.85f;
+            switch (mark)
+            {
+                case Mark.Excel:
+                    g.DrawLine(p, -3.45f, -1.1f, 3.45f, 6.2f);
+                    g.DrawLine(p, 3.45f, -1.1f, -3.45f, 6.2f);
+                    break;
+                case Mark.Word:
+                    g.DrawLines(p, new[] {
+                        new PointF(-4.75f, -1.15f), new PointF(-2.45f, 6.1f), new PointF(0, .65f),
+                        new PointF(2.45f, 6.1f), new PointF(4.75f, -1.15f) });
+                    break;
+                case Mark.Python:
+                    p.Width = 1.65f;
+                    g.DrawLines(p, new[] { new PointF(-4.9f, 5.6f), new PointF(-4.9f, -1.2f), new PointF(-2.8f, -1.2f) });
+                    g.DrawArc(p, -4.8f, -1.2f, 4, 4, -90, 180);
+                    g.DrawLine(p, -2.8f, 2.8f, -4.9f, 2.8f);
+                    g.DrawLine(p, 1.05f, .65f, 3.25f, 4.8f);
+                    g.DrawLine(p, 5.1f, .65f, 2.25f, 6.95f);
+                    break;
+                default:
+                    g.DrawLine(p, -4, 1, 3.8f, 1);
+                    g.DrawLine(p, -4, 5, -.5f, 5);
+                    break;
+            }
+        }
+
+        static void Symbol(Graphics g, Mark mark, Color ink)
+        {
+            using (var p = new Pen(ink, 2.15f) {
+                StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            {
+                switch (mark)
                 {
-                    g.Clear(Color.White);
-                    if (index == DatabaseMark)
-                    {
-                        // 楕円の左右を対称に採取し、雫の合流時に輪郭が半画素ずれるのを防ぐ。
-                        center = (mask.Width - 1) / 2f;
-                        g.SmoothingMode = SmoothingMode.AntiAlias;
-                    }
-                    g.TranslateTransform(center, center);
-                    g.ScaleTransform(2, 2);
-                    DrawMark(g, index);
-                }
-                for (int y = 0; y < 48; y++)
-                    for (int x = 0; x < 48; x++)
-                    {
-                        if (mask.GetPixel(x, y).R > 128) continue;
-                        var point = new PointF((x - center) / 2f, (y - center) / 2f);
-                        float best = float.MaxValue;
-                        int group = 0;
-                        for (int i = 0; i < Drops.Length; i++)
+                    case Mark.File:
+                    case Mark.Excel:
+                    case Mark.Word:
+                    case Mark.Python:
+                        DrawDocument(g, p, mark);
+                        break;
+                    case Mark.Exe:
+                        using (var window = new GraphicsPath())
+                        using (var play = new SolidBrush(ink))
                         {
-                            float dx = point.X - Drops[i].X, dy = point.Y - Drops[i].Y;
-                            float d = dx * dx + dy * dy;
-                            if (d < best) { best = d; group = i; }
+                            window.AddArc(-10, -9, 5, 5, 180, 90);
+                            window.AddArc(5, -9, 5, 5, 270, 90);
+                            window.AddArc(5, 4, 5, 5, 0, 90);
+                            window.AddArc(-10, 4, 5, 5, 90, 90);
+                            window.CloseFigure();
+                            g.DrawPath(p, window);
+                            g.DrawLine(p, -10, -4.2f, 10, -4.2f);
+                            g.FillPolygon(play, new[] { new PointF(-2.5f, -1.5f), new PointF(4.3f, 2.4f), new PointF(-2.5f, 6.3f) });
                         }
-                        groups[group].Add(point);
-                    }
-            }
-            return groups;
-        }
-
-        void Deposit(float x, float y, float radius, float weight)
-        {
-            float inv = 1 / (radius * radius);
-            int right = Math.Min(Pixels - 1, (int)(x + radius));
-            int bottom = Math.Min(Pixels - 1, (int)(y + radius));
-            for (int row = Math.Max(0, (int)(y - radius)); row <= bottom; row++)
-            {
-                float band = 1 - (row - y) * (row - y) * inv;
-                for (int col = Math.Max(0, (int)(x - radius)); col <= right; col++)
-                {
-                    float k = band - (col - x) * (col - x) * inv;
-                    if (k > 0) density[row * Pixels + col] += weight * k * k * k;
+                        break;
+                    case Mark.Git:
+                        g.DrawLine(p, -6, -4.25f, -6, 4.25f);
+                        g.DrawBezier(p, -6, 4, -6, -2, 6, 3, 6, -4.25f);
+                        g.DrawEllipse(p, -8.8f, -9.8f, 5.6f, 5.6f);
+                        g.DrawEllipse(p, 3.2f, -9.8f, 5.6f, 5.6f);
+                        g.DrawEllipse(p, -8.8f, 4.2f, 5.6f, 5.6f);
+                        break;
+                    case Mark.Sql:
+                        g.DrawEllipse(p, -8.5f, -9.5f, 17, 6);
+                        g.DrawLine(p, -8.5f, -6.5f, -8.5f, 6.5f);
+                        g.DrawLine(p, 8.5f, -6.5f, 8.5f, 6.5f);
+                        g.DrawArc(p, -8.5f, -3, 17, 6, 0, 180);
+                        g.DrawArc(p, -8.5f, 3.5f, 17, 6, 0, 180);
+                        break;
+                    case Mark.Code:
+                        p.Width = 2.25f;
+                        g.DrawLines(p, new[] { new PointF(-6, -5.2f), new PointF(-11.2f, 0), new PointF(-6, 5.2f) });
+                        g.DrawLine(p, 2.6f, -8.5f, -2.6f, 8.5f);
+                        g.DrawLines(p, new[] { new PointF(6, -5.2f), new PointF(11.2f, 0), new PointF(6, 5.2f) });
+                        break;
+                    case Mark.Search:
+                        p.Width = 2.5f;
+                        g.DrawEllipse(p, -9.2f, -9.2f, 14.1f, 14.1f);
+                        p.Width = 3.25f;
+                        g.DrawLine(p, 3.2f, 3.2f, 9, 9);
+                        break;
+                    case Mark.Compare:
+                        g.DrawLine(p, -9.5f, -4, 9.5f, -4);
+                        g.DrawLines(p, new[] { new PointF(5, -8.5f), new PointF(9.5f, -4), new PointF(5, .5f) });
+                        g.DrawLine(p, 9.5f, 4, -9.5f, 4);
+                        g.DrawLines(p, new[] { new PointF(-5, -.5f), new PointF(-9.5f, 4), new PointF(-5, 8.5f) });
+                        break;
                 }
             }
         }
 
-        public void Draw(Graphics g, int index, float phase)
+        const double Beat = .70, Pause = .24, Cycle = Beat * 3 + Pause;
+        const double Contact = .601;
+        const double Complete = Beat * 3 + .08;
+
+        // 菱形を折りながら下ろす。fold = 1 で中段・下段の形になる。
+        static void Sheet(Graphics g, Brush brush, float y, float width, float stretch, float fold)
         {
-            var groups = shapes[index] ?? (shapes[index] = Sample(index));
-            Array.Clear(density, 0, density.Length);
-            for (int i = 0; i < Drops.Length; i++)
+            float half = Mix(5.5f, 2.25f, fold) * stretch;
+            float bend = 2.75f * fold * stretch;
+            float edge = y - bend, middle = y + bend;
+            float thick = 2.25f * stretch * fold;
+            g.FillPolygon(brush, new[] {
+                new PointF(-width, edge - thick), new PointF(0, middle - half), new PointF(width, edge - thick),
+                new PointF(width, edge + thick), new PointF(0, middle + half), new PointF(-width, edge + thick) });
+        }
+
+        static float Hit(double age)
+        {
+            float t = Unit(age / .20);
+            return (float)Math.Sin(Math.PI * 2 * t) * (1 - t) * (1 - t);
+        }
+
+        void AddLayer(Graphics g, Brush brush, int index, double age)
+        {
+            float pop = Pop(age / .265);
+            float direction = index % 2 == 0 ? -1 : 1;
+            float flight = Ease((age - .226) / .375);
+            float press = Ease((age - .333) / .185);
+            float unfold = Ease((age - .429) / .172);
+            float x = direction * (23f + 1.1f * Ease((age - .13) / .13)) * (1 - flight);
+            float y = Mix(-10.25f, Level[0], flight) - (float)Math.Sin(Math.PI * flight) * 5.6f + (1 - pop) * 3.2f;
+            var state = g.Save();
+            g.TranslateTransform(x, y);
+            if (press > 0)
             {
-                // 時差をつけてほどけ、少し浮き上がったあと重力に沿って落ちて合流する。
-                float t = Ease((Math.Min(phase, 1 - phase) - .016 * (i % 3)) / .43);
-                float drift = (phase - .5f) * 2;
-                float spread = 1 - .32f * (1 - t);
-                float x = Drops[i].X * spread + drift * (i % 2 == 0 ? 3 : -3);
-                float y = Drops[i].Y * spread + 4 * drift + 2 * drift * drift;
-                float radius = 1.25f + (Radius[i] - 1.25f) * t;
-                var points = groups[i];
-                // 完全に分離した時点で液滴の位置と大きさを全記号で揃える。
-                if (t >= 1 || points.Count == 0)
+                float w = 4.1f * Ease(press / .89) + 7.9f * unfold;
+                float h = Ease(press / .85f) * (.54f + .46f * unfold);
+                Sheet(g, brush, 0, w, h, 0);
+            }
+            if (press < 1 && pop > 0)
+            {
+                float scale = .59f * pop * (1 - .75f * press);
+                g.RotateTransform(direction * (-12 * (1 - Ease(age / .21)) + 15 * (float)Math.Sin(Math.PI * flight)));
+                g.ScaleTransform(scale, scale);
+                Symbol(g, Order[index % Order.Length], Color.FromArgb((int)(255 * Ease(age / .08) * (1 - press)), color));
+            }
+            g.Restore(state);
+        }
+
+        public void Draw(Graphics g, float center, float side, double now)
+        {
+            double time = AnimationTime(now);
+            var saved = g.Save();
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.TranslateTransform(center, center);
+            g.ScaleTransform(side / 32, side / 32);
+            int round = (int)(time / Cycle);
+            double within = time - round * Cycle;
+            int phase = Math.Min(2, (int)(within / Beat));
+            int index = round * 3 + phase;
+            // 初回は上から一段ずつ増やし、四段目以降は一番下の層だけを送り出す。
+            int count = round == 0 ? phase : 3;
+            double age = within - Beat * phase;
+            float slip = Ease((age - .325) / .285);
+            float hit = Hit(age - Contact);
+            using (var brush = new SolidBrush(TravelColor(Travel(now))))
+            {
+                if (count == 3 && slip < 1)
                 {
-                    Deposit(56 + x * Scale, 56 + y * Scale, radius * Scale, 4 * t);
-                    continue;
+                    float k = 1 - slip;
+                    using (var fading = new SolidBrush(Color.FromArgb((int)(255 * k), color)))
+                        Sheet(g, fading, Level[2] + slip * 5, 12 * k, k, 1);
                 }
-                float mass = 1 / ((1 - t) * 3.14159f * radius * radius + t * points.Count / 4);
-                foreach (PointF p in points)
-                    Deposit(56 + (p.X + (x - p.X) * t) * Scale,
-                        56 + (p.Y + (y - p.Y) * t) * Scale, radius * Scale, mass);
+                if (count >= 2)
+                    Sheet(g, brush, Mix(Level[1], Level[2], slip) + hit * .25f, 12, 1, 1);
+                if (count >= 1)
+                    Sheet(g, brush, Mix(Level[0], Level[1], slip) + hit * .4f, 12, 1, slip);
+                if (age < Contact)
+                    AddLayer(g, brush, index, age);
+                else
+                    Sheet(g, brush, Level[0]+hit * .72f, 12 + .92f * hit, 1 - .11f * hit, 0);
             }
-            int rgb = Blue.ToArgb() & 0xffffff;
-            for (int j = 0; j < pixels.Length; j++)
-            {
-                int alpha = (int)(255 * Ease((density[j] - .34) / .32));
-                pixels[j] = (alpha << 24) | rgb;
-            }
-            using (var image = new Bitmap(Pixels, Pixels, PixelFormat.Format32bppArgb))
-            {
-                var data = image.LockBits(new Rectangle(0, 0, Pixels, Pixels), ImageLockMode.WriteOnly, image.PixelFormat);
-                try { Marshal.Copy(pixels, 0, data.Scan0, pixels.Length); }
-                finally { image.UnlockBits(data); }
-                g.DrawImage(image, -14, -14, 28, 28);
-            }
-        }
-    }
-
-    // app.ico と同じ64単位の座標で輪郭と記号を別々に描き、拡大時も線を滑らかにする。
-    static readonly Color Blue = Color.FromArgb(9, 101, 199);
-    static void DrawFile(Graphics g)
-    {
-        using (var blue = new SolidBrush(Blue))
-        using (var tile = new GraphicsPath())
-        using (var file = new GraphicsPath())
-        {
-            tile.AddArc(0, 0, 24, 24, 180, 90);
-            tile.AddArc(40, 0, 24, 24, 270, 90);
-            tile.AddArc(40, 40, 24, 24, 0, 90);
-            tile.AddArc(0, 40, 24, 24, 90, 90);
-            tile.CloseFigure();
-            g.FillPath(blue, tile);
-            file.AddLine(21.3f, 10.7f, 34.7f, 10.7f);
-            file.AddLine(34.7f, 10.7f, 34.7f, 21.3f);
-            file.AddArc(34.7f, 18.6f, 5.4f, 5.4f, 180, -90);
-            file.AddLine(37.4f, 24, 48, 24);
-            file.AddArc(37.4f, 42.7f, 10.6f, 10.6f, 0, 90);
-            file.AddArc(16, 42.7f, 10.6f, 10.6f, 90, 90);
-            file.AddArc(16, 10.7f, 10.6f, 10.6f, 180, 90);
-            file.CloseFigure();
-            file.AddPolygon(new[] { new PointF(37.3f, 10.7f), new PointF(48, 21.3f), new PointF(37.3f, 21.3f) });
-            g.FillPath(Brushes.White, file);
-        }
-    }
-
-    static void DrawMark(Graphics g, int index)
-    {
-        using (var fill = new SolidBrush(Blue))
-        using (var line = new Pen(Blue, 3.3f) {
-            StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-        {
-            switch (index)
-            {
-                case 0: // コード
-                    line.Width = 4;
-                    foreach (int sign in new int[] { -1, 1 })
-                        g.DrawLines(line, new[] { new PointF(4.7f * sign, -4), new PointF(8.7f * sign, 0),
-                                                  new PointF(4.7f * sign, 4) });
-                    break;
-                case DatabaseMark:
-                    // サイドバーの database（fontawesome.py）と同じ24単位の輪郭を中心原点で描く。
-                    // 起動時は検索やGitの記号と並ぶ太さにし、上面の内側は白く残す。
-                    line.Width = 3.1f;
-                    g.DrawEllipse(line, -9, -10, 18, 6);
-                    g.DrawLine(line, -9, -7, -9, 7);
-                    g.DrawLine(line, 9, -7, 9, 7);
-                    g.DrawArc(line, -9, -3, 18, 6, 0, 180);
-                    g.DrawArc(line, -9, 4, 18, 6, 0, 180);
-                    break;
-                case 2: // 検索
-                    g.DrawEllipse(line, -8.5f, -8.5f, 12.5f, 12.5f);
-                    line.Width = 4;
-                    g.DrawLine(line, 2.6f, 2.6f, 8, 8);
-                    break;
-                case 3: // Gitの分岐
-                    line.Width = 2.8f;
-                    g.DrawLine(line, -5, -6, -5, 6);
-                    g.DrawBezier(line, -5, 5, -5, -1, 6, 3, 6, -6);
-                    foreach (Point node in new[] { new Point(-5, -6), new Point(6, -6), new Point(-5, 6) })
-                    {
-                        g.FillEllipse(fill, node.X - 3.6f, node.Y - 3.6f, 7.2f, 7.2f);
-                        g.FillEllipse(Brushes.White, node.X - 1.3f, node.Y - 1.3f, 2.6f, 2.6f);
-                    }
-                    break;
-            }
+            g.Restore(saved);
         }
     }
 
@@ -372,7 +382,7 @@ internal static class OpeningAnimation
     {
         readonly Timer timer = new Timer { Interval = 15 };
         readonly Stopwatch clock = new Stopwatch();
-        readonly Motion motion = new Motion();
+        readonly Motion motion;
         readonly LogoWindow logo;
         readonly float side;
         readonly Func<bool> finished;
@@ -387,6 +397,7 @@ internal static class OpeningAnimation
             this.handles = handles;
             Text = finished == null ? "DIVE | Animation Preview" : "DIVE | 起動中";
             BackColor = background;
+            motion = new Motion(background == Dark ? Color.FromArgb(94, 182, 255) : Color.FromArgb(0, 101, 206));
 
             if (host == null) Place(this);
             else
@@ -397,7 +408,8 @@ internal static class OpeningAnimation
             }
             float dpi = GetDpiForWindow(Handle) / 96f;
             side = Math.Min(144 * dpi, Math.Min(Width, Height) * .23f);
-            logo = new LogoWindow((int)Math.Ceiling(side * 1.3));
+            // 32単位のマークの左右に、出現位置とポップ時の拡大分を確保する。
+            logo = new LogoWindow((int)Math.Ceiling(side * 2.2));
             timer.Tick += Tick;
             Shown += delegate {
                 logo.Render(motion, 0, new PointF(Left + Width / 2f, Top + Height / 2f), side);
@@ -424,11 +436,11 @@ internal static class OpeningAnimation
             if (small == 0 && finished != null && finished())
             {
                 if (!FindTarget()) { Close(); return; }
-                motion.Ready(now);
+                motion.Ready(now, handles.ReadInt32(28));
             }
             float t = motion.Travel(now);
             float x = Left + Width / 2f, y = Top + Height / 2f;
-            // 弧を描きながら左上へ。書類は最後まで不透明に保ち、下の画面だけを見せる。
+            // 弧を描きながら左上へ。三層のロゴは最後まで不透明に保ち、下の画面だけを見せる。
             var center = new PointF(x + (target.X - x) * t,
                 y + (target.Y - y) * t - Height * .24f * t * (1 - t));
             logo.Render(motion, now, center, side + (small - side) * t);
