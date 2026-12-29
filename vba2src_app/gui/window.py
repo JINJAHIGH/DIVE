@@ -6,7 +6,7 @@ from queue import SimpleQueue
 from threading import Thread
 from time import monotonic
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -23,8 +23,9 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
-from .. import __version__, preferences
+from .. import preferences
 from ..paths import HTML出力名, 結果フォルダ名
 from ..preferences import 設定を保存, 設定を読む
 from .animated_widgets import タブウィジェット, 進行ラベル
@@ -54,6 +55,7 @@ from .widgets import (
     結果入力,
     読み込み欄,
 )
+from .window_frame import ウィンドウ枠
 
 
 class メイン画面(QMainWindow):
@@ -69,7 +71,10 @@ class メイン画面(QMainWindow):
         self.設定, self.設定の問題 = preferences.設定を診断()
         外観を適用(self.設定)
         QApplication.styleHints().colorSchemeChanged.connect(self.端末配色変更, Qt.ConnectionType.QueuedConnection)
-        self.setWindowTitle(f"VBA2SRC  |  {__version__}")
+        self.ホスト = None
+        self.復帰先 = None
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        self.setWindowTitle("VBA2SRC.exe")
         self.初期サイズを設定()
 
         self.ページ = QStackedWidget()
@@ -136,6 +141,8 @@ class メイン画面(QMainWindow):
         self.ページ準備タイマー.timeout.connect(self.次のページを準備)
         from .navigation import 画面履歴
         self.画面履歴 = 画面履歴(self)
+        self.枠 = ウィンドウ枠(self)
+        self.statusBar().setSizeGripEnabled(False)
         self.季節 = 季節エフェクト(self)
         self.季節.設定する(self.設定.季節テーマ, self.設定.アニメーション)
 
@@ -199,7 +206,7 @@ class メイン画面(QMainWindow):
 
     def 抽出画面(self):
         画面, 配置 = パネル(余白=22)
-        配置.addWidget(ページ見出し("Officeファイル抽出", "file-lines"))
+        配置.addWidget(ページ見出し("Officeファイル抽出", "file-lines", 短縮名="抽出"))
         タブ = self.抽出タブ = タブウィジェット(先頭を即時表示=True)
         配置.addWidget(タブ, 1)
 
@@ -618,7 +625,54 @@ class メイン画面(QMainWindow):
         if 種類 in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
             self.ウィンドウを表示()
 
+    def 最大化中(self):
+        return self.ホスト.最大化中() if self.ホスト else self.isMaximized()
+
+    def isMinimized(self):
+        return self.ホスト.最小化中() if self.ホスト else super().isMinimized()
+
+    def nativeEvent(self, 種類, メッセージ):
+        if self.ホスト and self.ホスト.表示状態の通知(メッセージ):
+            self.季節.再生状態を更新()
+            return True, 0
+        return super().nativeEvent(種類, メッセージ)
+
+    def ウィンドウ操作(self, 操作):
+        if 操作 == "close":
+            self.close()
+        elif self.ホスト:
+            self.ホスト.操作(操作)
+        elif 操作 == "minimize":
+            self.showMinimized()
+        elif self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+
+    def resizeEvent(self, イベント):
+        super().resizeEvent(イベント)
+        if hasattr(self, "枠"):
+            self.枠.配置()
+            self.画面履歴.ウィンドウ操作を更新()
+
+    def changeEvent(self, イベント):
+        super().changeEvent(イベント)
+        if イベント.type() == QEvent.Type.WindowStateChange and hasattr(self, "枠"):
+            self.枠.配置()
+            self.画面履歴.ウィンドウ操作を更新()
+
     def ウィンドウを表示(self):
+        if self.ホスト:
+            復帰先, self.復帰先 = self.復帰先, None
+            self.show()
+            ダイアログ = QApplication.activeModalWidget()
+            self.ホスト.表示(self, ダイアログ)
+            if ダイアログ:
+                ダイアログ.raise_()
+                ダイアログ.activateWindow()
+            elif 復帰先 and isValid(復帰先) and 復帰先.isVisible() and 復帰先.isEnabled():
+                復帰先.setFocus()
+            return
         self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
         self.show()
         self.raise_()
@@ -648,7 +702,13 @@ class メイン画面(QMainWindow):
                 return
         if self.トレイ is not None:
             self.トレイ.hide()
-        QApplication.instance().quit()
+        if self.ホスト:
+            # 外部ウィンドウを含むとQtのquit()が拒否される。処理終了を確認した
+            # GUIスレッドから本体だけを終了し、親の破棄はランチャーに任せる。
+            self.close()
+            QApplication.instance().exit(0)
+        else:
+            QApplication.instance().quit()
 
     def closeEvent(self, イベント):
         if self.SQL比較 and self.SQL比較.処理中:
@@ -669,6 +729,9 @@ class メイン画面(QMainWindow):
                 page.テキスト比較.差分.別窓.close()
                 page.テキスト比較.コメント別窓.close()
         if self.トレイ is not None and (not self.終了予約 or self.処理中):
+            if self.ホスト:
+                self.復帰先 = self.focusWidget()
+                self.ホスト.隠す()
             self.hide()
             イベント.ignore()
         elif self.処理中:
@@ -676,6 +739,8 @@ class メイン画面(QMainWindow):
             イベント.ignore()
         else:
             super().closeEvent(イベント)
+            if self.ホスト and イベント.isAccepted() and self.トレイ is None:
+                QApplication.instance().exit(0)
 
     def 設定を開く(self, *, ログ=False):
         from .settings_dialog import 設定画面

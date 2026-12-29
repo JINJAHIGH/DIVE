@@ -1,6 +1,6 @@
 """ページとタブの移動履歴をウィンドウ内で管理する。"""
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -20,6 +20,7 @@ from shiboken6 import isValid
 
 from .icon_button import 丸アイコンボタン
 from .toast import 通知一覧
+from .widgets import ページ見出し
 
 
 class 画面履歴(QObject):
@@ -36,11 +37,28 @@ class 画面履歴(QObject):
             button = 丸アイコンボタン(icon, title, lambda checked=False, n=step: self.移動(n))
             button.setParent(self.pages)
             self.buttons.append(button)
+        self.ウィンドウボタン = {}
+        for action, icon, title in (
+            ("minimize", "minus", "最小化"),
+            ("maximize", "window-maximize", "最大化"),
+            ("close", "xmark", "閉じる"),
+        ):
+            button = 丸アイコンボタン(icon, title, lambda checked=False, a=action: window.ウィンドウ操作(a))
+            # 抽出処理中にページが無効になっても、ウィンドウ操作は残す。
+            button.setParent(self.pages.parentWidget())
+            self.ウィンドウボタン[action] = button
+        self.ウィンドウ操作を更新()
         self.通知一覧 = 通知一覧(self.pages, window.画面通知.履歴)
         self.通知ボタン = 丸アイコンボタン("bell", "通知履歴", self.通知一覧.切替, アイコンサイズ=18)
         self.通知ボタン.setParent(self.pages)
         self.記録()
         QApplication.instance().installEventFilter(self)
+
+    def ウィンドウ操作を更新(self):
+        button = self.ウィンドウボタン["maximize"]
+        icon, title = ("window-restore", "元のサイズに戻す") if self.window.最大化中() else ("window-maximize", "最大化")
+        if button.アイコン != icon:
+            button.表示を設定(icon, title)
 
     def 記録(self, *_):
         if self.restoring:
@@ -60,12 +78,23 @@ class 画面履歴(QObject):
         self.配置()
 
     def 配置(self):
-        for i, button in enumerate(self.buttons):
-            button.move(self.pages.width() - 132 + i * 38, 16)
-            button.setEnabled(self.index > 0 if not i else self.index + 1 < len(self.history))
-            button.raise_()
-        self.通知ボタン.move(self.pages.width() - 56, 16)
-        self.通知ボタン.raise_()
+        self.buttons[0].setEnabled(self.index > 0)
+        self.buttons[1].setEnabled(self.index + 1 < len(self.history))
+        compact = self.pages.width() < 620
+        size, spacing = (26, 2) if compact else (32, 6)
+        x = self.pages.width() - (16 if compact else 24)
+        for group in (self.ウィンドウボタン.values(), (self.通知ボタン,), self.buttons):
+            for button in reversed(group):
+                button.setFixedSize(size, size)
+                x -= size
+                pos = QPoint(x, 32 - size // 2)
+                button.move(pos if button.parentWidget() is self.pages else self.pages.mapToParent(pos))
+                button.raise_()
+                x -= spacing
+            x -= spacing
+        heading = self.pages.currentWidget().findChild(ページ見出し)
+        if heading is not None:
+            heading.操作欄に合わせる(x)
         if isValid(self.通知一覧) and not self.通知一覧.isHidden():
             self.通知一覧.配置()
 
@@ -114,7 +143,7 @@ class 画面履歴(QObject):
                 if owner and isinstance(obj, (QDialog, QPushButton)):
                     event.accept()
                     return True
-        if obj is self.pages and kind in (QEvent.Type.Resize, QEvent.Type.Show):
+        if obj is self.pages and kind in (QEvent.Type.Resize, QEvent.Type.Move, QEvent.Type.Show):
             self.配置()
         elif kind == QEvent.Type.Enter and isinstance(obj, (QAbstractButton, QComboBox, QLabel)) and obj.toolTip():
             QToolTip.showText(QCursor.pos(), obj.toolTip(), obj)

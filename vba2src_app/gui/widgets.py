@@ -127,15 +127,32 @@ class ツールロゴ(QWidget):
 
 
 class ページ見出し(QLabel):
-    def __init__(self, 名前, アイコン):
+    def __init__(self, 名前, アイコン, *, 短縮名=""):
         super().__init__(名前)
         self.アイコン = アイコン
+        self.短縮名 = 短縮名
+        self.setAccessibleName(名前)
         self.setObjectName("heading")
         self.余白を更新()
 
     def 余白を更新(self):
         self.辺 = self.fontMetrics().ascent()
         self.setContentsMargins(self.辺 + 9, 0, 0, 0)
+
+    def 操作欄に合わせる(self, 右端):
+        配置 = self.parentWidget().layout()
+        幅 = max(0, 右端 - 配置.contentsMargins().left())
+        self.setMaximumWidth(幅)
+        バッジ = self.parentWidget().findChild(QLabel, "beta", Qt.FindChildOption.FindDirectChildrenOnly)
+        if バッジ is not None:
+            バッジ.setVisible(self.sizeHint().width() + 配置.spacing() + バッジ.sizeHint().width() <= 幅)
+
+    def resizeEvent(self, イベント):
+        super().resizeEvent(イベント)
+        if self.短縮名:
+            名前 = self.accessibleName()
+            収まる = self.fontMetrics().horizontalAdvance(名前) <= self.contentsRect().width()
+            self.setText(名前 if 収まる else self.短縮名)
 
     def changeEvent(self, イベント):
         super().changeEvent(イベント)

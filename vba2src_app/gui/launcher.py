@@ -4,6 +4,7 @@ import ctypes
 import mmap
 import os
 import re
+import struct
 import sys
 from ctypes import wintypes
 from pathlib import Path
@@ -33,50 +34,98 @@ def 起動イベント名(名前):
     return os.name == "nt" and re.fullmatch(r"Local\\VBA2SRC-Ready-[0-9a-f]{32}", 名前)
 
 
+class 親ウィンドウ:
+    """ランチャーの外枠だけを操作し、入力やダイアログはQtで管理する。"""
+
+    def __init__(self, hwnd):
+        from PySide6.QtGui import QWindow
+
+        self.hwnd = hwnd
+        user = self.user = ctypes.WinDLL("user32", use_last_error=True)
+        user.GetParent.argtypes = [wintypes.HWND]
+        user.GetParent.restype = wintypes.HWND
+        user.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user.IsZoomed.argtypes = [wintypes.HWND]
+        user.IsIconic.argtypes = [wintypes.HWND]
+        user.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+        user.SetForegroundWindow.argtypes = [wintypes.HWND]
+        user.SetFocus.argtypes = [wintypes.HWND]
+        user.SetFocus.restype = wintypes.HWND
+        user.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        self.領域 = wintypes.RECT()
+        if not user.GetClientRect(hwnd, ctypes.byref(self.領域)):
+            raise OSError("起動元のウィンドウが見つかりません。")
+        # 外部ウィンドウのラッパーは子ウィンドウより長く保持する。
+        self.親 = QWindow.fromWinId(hwnd)
+        if self.親 is None:
+            raise OSError("起動元のウィンドウに接続できません。")
+
+    def 組み込む(self, 画面):
+        from PySide6.QtWidgets import QApplication
+
+        画面.setScreen(self.親.screen())
+        画面.初期サイズを設定()
+        画面.winId()
+        窓 = 画面.windowHandle()
+        窓.setParent(self.親)
+        if self.user.GetParent(int(窓.winId())) != self.hwnd:
+            窓.setParent(None)
+            raise OSError("本体の画面を組み込めません。")
+        # 設定画面を閉じた時にも、外枠から本体の入力欄へキーボードフォーカスを返せるようにする。
+        user = self.user
+        user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user.GetWindowThreadProcessId.restype = wintypes.DWORD
+        user.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+        子 = user.GetWindowThreadProcessId(int(窓.winId()), None)
+        親 = user.GetWindowThreadProcessId(self.hwnd, None)
+        if user.AttachThreadInput(子, 親, True):
+            QApplication.instance().aboutToQuit.connect(lambda: user.AttachThreadInput(子, 親, False))
+        倍率 = 窓.devicePixelRatio()
+        画面.setGeometry(0, 0, round(self.領域.right / 倍率), round(self.領域.bottom / 倍率))
+        画面.ホスト = self
+
+    def 最大化中(self):
+        return bool(self.user.IsZoomed(self.hwnd))
+
+    def 最小化中(self):
+        return bool(self.user.IsIconic(self.hwnd))
+
+    @staticmethod
+    def 表示状態の通知(メッセージ):
+        return wintypes.MSG.from_address(int(メッセージ)).message == 0x8001  # WM_APP + 1
+
+    def 操作(self, 操作):
+        指示 = 0xF020 if 操作 == "minimize" else (0xF120 if self.最大化中() else 0xF030)
+        # ダブルクリックはボタンを離す前に届くので、先に子窓のキャプチャを解く。
+        self.user.ReleaseCapture()
+        self.user.PostMessageW(self.hwnd, 0x0112, 指示, 0)  # WM_SYSCOMMAND
+
+    def ドラッグ(self, 位置):
+        self.user.ReleaseCapture()
+        self.user.PostMessageW(self.hwnd, 0x00A1, 位置, self.user.GetMessagePos())  # WM_NCLBUTTONDOWN
+
+    def 隠す(self):
+        self.user.ShowWindow(self.hwnd, 0)
+
+    def 表示(self, 本体, ダイアログ):
+        self.user.ShowWindow(self.hwnd, 9 if self.最小化中() else 5)
+        self.user.SetForegroundWindow(int(ダイアログ.winId()) if ダイアログ else self.hwnd)
+        if ダイアログ is None:
+            self.user.SetFocus(int(本体.winId()))
+
+
 def メイン画面を表示(画面):
-    """初回描画だけをランチャーの背後で行う。演出終了を待ってGUIを止めない。"""
-    from PySide6.QtCore import QPoint, Qt
-    from PySide6.QtWidgets import QApplication
-
+    """起動元が対応していればその中に表示。直接実行・旧ランチャーも利用できる。"""
     名前 = os.environ.get("VBA2SRC_READY_EVENT", "")
-    if not 起動イベント名(名前):
-        画面.show()
-        return
-
-    user = ctypes.WinDLL("user32", use_last_error=True)
-    user.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-    user.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
-                                 ctypes.c_int, ctypes.c_int, wintypes.UINT]
-    演出枠, 本体枠 = wintypes.RECT(), wintypes.RECT()
-    try:
-        # 先頭8バイトは演出、次の8バイトは本体のHWND。旧版やスキップ後は0になる。
-        with mmap.mmap(-1, 16, tagname=名前 + "-Window") as 共有:
-            演出 = int.from_bytes(共有[:8], "little")
-            if not 演出 or not user.GetWindowRect(演出, ctypes.byref(演出枠)):
-                画面.show()
-                return
-            モニター = QApplication.screenAt(QPoint(演出枠.left, 演出枠.top))
-            if モニター and モニター != 画面.screen():
-                画面.setScreen(モニター)
-                画面.初期サイズを設定()
-            属性 = Qt.WidgetAttribute.WA_ShowWithoutActivating
-            画面.setAttribute(属性)
-            画面.setWindowOpacity(0)
-            try:
-                画面.show()
-                本体 = int(画面.winId())
-                if user.GetWindowRect(本体, ctypes.byref(本体枠)):
-                    x = (演出枠.left + 演出枠.right - (本体枠.right - 本体枠.left)) // 2
-                    # Windowsのリサイズ用の透明枠は左右と下にあり、上辺はタイトルバーと一致する。
-                    y = 演出枠.top
-                    # SWP_NOSIZE | SWP_NOACTIVATE。演出の直下に配置する。
-                    if user.SetWindowPos(本体, 演出, x, y, 0, 0, 0x0011):
-                        共有[8:] = 本体.to_bytes(8, "little")
-            finally:
-                画面.setWindowOpacity(1)
-                画面.setAttribute(属性, False)
-    except OSError:
-        画面.show()
+    if 起動イベント名(名前):
+        try:
+            with mmap.mmap(-1, 32, tagname=名前 + "-Host") as 共有:
+                hwnd = int.from_bytes(共有[:8], "little")
+                if hwnd:
+                    親ウィンドウ(hwnd).組み込む(画面)
+        except OSError:
+            pass
+    画面.show()
 
 
 def 起動完了を通知(画面=None):
@@ -85,6 +134,13 @@ def 起動完了を通知(画面=None):
         return
     if 画面 is not None:
         画面.repaint()
+        if getattr(画面, "ホスト", None) is not None:
+            ロゴ = 画面.サイドバー.logo
+            中心 = ロゴ.mapTo(画面, ロゴ.rect().center())
+            倍率 = 画面.devicePixelRatioF()
+            with mmap.mmap(-1, 32, tagname=名前 + "-Host") as 共有:
+                struct.pack_into("<Qiii", 共有, 8, int(画面.winId()),
+                                 round(中心.x() * 倍率), round(中心.y() * 倍率), round(ロゴ.width() * 倍率))
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.OpenEventW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
     kernel.OpenEventW.restype = wintypes.HANDLE
@@ -92,7 +148,6 @@ def 起動完了を通知(画面=None):
     kernel.SetEvent.restype = wintypes.BOOL
     kernel.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel.CloseHandle.restype = wintypes.BOOL
-    # Escで演出が閉じられていればイベントは存在しないので、そのまま続ける。
     handle = kernel.OpenEventW(0x0002, False, 名前)  # EVENT_MODIFY_STATE
     if handle:
         try:
