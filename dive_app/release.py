@@ -131,6 +131,7 @@ def ランチャーをビルド(リリース先=None):
     with TemporaryDirectory(prefix="DIVE-launcher-") as 作業先:
         作業 = Path(作業先)
         shutil.copyfile(ルート / "assets/app.ico", 作業 / "app.ico")
+        shutil.copyfile(ルート / "assets/python-logo-only.png", 作業 / "python-logo-only.png")
         # 共有パスはソースやコマンドに展開せず、UTF-8リソースとしてそのまま収録する。
         (作業 / "release.txt").write_text(str(リリース先 or ""), encoding="utf-8")
         (作業 / "Version.cs").write_text(
@@ -143,6 +144,7 @@ def ランチャーをビルド(リリース先=None):
             コンパイラ, "/nologo", "/target:winexe", "/platform:x64", "/optimize+",
             "/codepage:65001", "/utf8output", f"/out:{ランチャー名}",
             "/win32icon:app.ico", "/resource:app.ico", "/resource:release.txt",
+            "/resource:python-logo-only.png",
             "/reference:System.Windows.Forms.dll,System.Drawing.dll,System.Web.Extensions.dll",
             ルート / "launcher/Program.cs", ルート / "launcher/HostWindow.cs",
             ルート / "launcher/OpeningAnimation.cs", ルート / "launcher/FlatWindow.cs", "Version.cs",

@@ -83,11 +83,13 @@ internal static class OpeningAnimation
             this.color = target = color;
         }
 
-        public void Ready(double now, int accent)
+        public void Ready(double now, int accent, bool once = false)
         {
             if (!double.IsInfinity(ready)) return;
             if (accent != 0) target = Color.FromArgb(accent);
             ready = now;
+            // 手動再生は最後の一段が既に完成している。次の記号は表示しない。
+            if (once) { landing = now; return; }
             // 初回は三層の完成まで、以降は進行中の一段が着地するまで。待ち時間に上限を設ける。
             double within = now % Cycle;
             double remaining = now < Complete ? Complete - now :
@@ -124,6 +126,8 @@ internal static class OpeningAnimation
         // 表示順。左右の切り替えと三層の更新は記号の数に依存させない。
         enum Mark { File, Git, Sql, Excel, Code, Word, Search, Exe, Compare, Python }
         static readonly Mark[] Order = (Mark[])Enum.GetValues(typeof(Mark));
+        static readonly Lazy<Bitmap> PythonLogo = new Lazy<Bitmap>(
+            () => new Bitmap(typeof(OpeningAnimation), "python-logo-only.png"));
 
         // 書類の折り返しと外形は共通。小さいときも崩れないよう文字も線で描く。
         static void DrawDocument(Graphics g, Pen p, Mark mark)
@@ -151,14 +155,6 @@ internal static class OpeningAnimation
                         new PointF(-4.75f, -1.15f), new PointF(-2.45f, 6.1f), new PointF(0, .65f),
                         new PointF(2.45f, 6.1f), new PointF(4.75f, -1.15f) });
                     break;
-                case Mark.Python:
-                    p.Width = 1.65f;
-                    g.DrawLines(p, new[] { new PointF(-4.9f, 5.6f), new PointF(-4.9f, -1.2f), new PointF(-2.8f, -1.2f) });
-                    g.DrawArc(p, -4.8f, -1.2f, 4, 4, -90, 180);
-                    g.DrawLine(p, -2.8f, 2.8f, -4.9f, 2.8f);
-                    g.DrawLine(p, 1.05f, .65f, 3.25f, 4.8f);
-                    g.DrawLine(p, 5.1f, .65f, 2.25f, 6.95f);
-                    break;
                 default:
                     g.DrawLine(p, -4, 1, 3.8f, 1);
                     g.DrawLine(p, -4, 5, -.5f, 5);
@@ -176,12 +172,22 @@ internal static class OpeningAnimation
                     case Mark.File:
                     case Mark.Excel:
                     case Mark.Word:
-                    case Mark.Python:
                         DrawDocument(g, p, mark);
+                        break;
+                    case Mark.Python:
+                        var logo = PythonLogo.Value;
+                        using (var attributes = new ImageAttributes())
+                        {
+                            attributes.SetColorMatrix(new ColorMatrix { Matrix33 = ink.A / 255f });
+                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            // 影を含む元画像の縦横比を保ち、マーク本体を中心に置く。
+                            int height = (int)Math.Round(20.0 * logo.Height / logo.Width);
+                            g.DrawImage(logo, new Rectangle(-10, -10, 20, height),
+                                0, 0, logo.Width, logo.Height, GraphicsUnit.Pixel, attributes);
+                        }
                         break;
                     case Mark.Exe:
                         using (var window = new GraphicsPath())
-                        using (var play = new SolidBrush(ink))
                         {
                             window.AddArc(-10, -9, 5, 5, 180, 90);
                             window.AddArc(5, -9, 5, 5, 270, 90);
@@ -190,7 +196,16 @@ internal static class OpeningAnimation
                             window.CloseFigure();
                             g.DrawPath(p, window);
                             g.DrawLine(p, -10, -4.2f, 10, -4.2f);
-                            g.FillPolygon(play, new[] { new PointF(-2.5f, -1.5f), new PointF(4.3f, 2.4f), new PointF(-2.5f, 6.3f) });
+                            // ウィンドウに「EXE」を描く。小さな表示でも字間を保つ。
+                            p.Width = 1.35f;
+                            foreach (float x in new[] { -7f, 4f })
+                            {
+                                g.DrawLines(p, new[] { new PointF(x + 3, -.6f), new PointF(x, -.6f),
+                                    new PointF(x, 5.5f), new PointF(x + 3, 5.5f) });
+                                g.DrawLine(p, x, 2.45f, x + 2.5f, 2.45f);
+                            }
+                            g.DrawLine(p, -1.55f, -.6f, 1.55f, 5.5f);
+                            g.DrawLine(p, -1.55f, 5.5f, 1.55f, -.6f);
                         }
                         break;
                     case Mark.Git:
@@ -232,6 +247,7 @@ internal static class OpeningAnimation
         const double Beat = .70, Pause = .24, Cycle = Beat * 3 + Pause;
         const double Contact = .601;
         const double Complete = Beat * 3 + .08;
+        internal static readonly double ReplayDuration = Order.Length * Beat + (Order.Length - 1) / 3 * Pause;
 
         // 菱形を折りながら下ろす。fold = 1 で中段・下段の形になる。
         static void Sheet(Graphics g, Brush brush, float y, float width, float stretch, float fold)
@@ -387,15 +403,17 @@ internal static class OpeningAnimation
         readonly float side;
         readonly Func<bool> finished;
         readonly MemoryMappedViewAccessor handles;
+        readonly bool once;
         PointF target;
         int small;
 
         public AnimationWindow(Func<bool> finished, MemoryMappedViewAccessor handles, Color background,
-            Form host = null)
+            Form host = null, bool once = false)
         {
             this.finished = finished;
             this.handles = handles;
-            Text = finished == null ? "DIVE | Animation Preview" : "DIVE | 起動中";
+            this.once = once;
+            Text = finished == null || once ? "DIVE | Animation Preview" : "DIVE | 起動中";
             BackColor = background;
             motion = new Motion(background == Dark ? Color.FromArgb(94, 182, 255) : Color.FromArgb(0, 101, 206));
 
@@ -418,6 +436,7 @@ internal static class OpeningAnimation
                 timer.Start();
             };
             KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); };
+            if (once) MouseDown += delegate { Close(); };
         }
 
         bool FindTarget()
@@ -433,10 +452,10 @@ internal static class OpeningAnimation
         void Tick(object sender, EventArgs args)
         {
             double now = clock.Elapsed.TotalSeconds;
-            if (small == 0 && finished != null && finished())
+            if (small == 0 && (once ? now >= Motion.ReplayDuration : finished != null && finished()))
             {
                 if (!FindTarget()) { Close(); return; }
-                motion.Ready(now, handles.ReadInt32(28));
+                motion.Ready(now, handles.ReadInt32(28), once);
             }
             float t = motion.Travel(now);
             float x = Left + Width / 2f, y = Top + Height / 2f;
@@ -455,7 +474,7 @@ internal static class OpeningAnimation
         }
     }
 
-    internal static void Play(Func<bool> finished, MemoryMappedViewAccessor handles = null)
+    internal static void Play(Func<bool> finished, MemoryMappedViewAccessor handles = null, bool once = false)
     {
         if (finished != null && finished()) return;
         bool animate;
@@ -464,7 +483,7 @@ internal static class OpeningAnimation
         Initialize();
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
         using (var icon = new Icon(stream))
-        using (var window = new AnimationWindow(finished, handles, background))
+        using (var window = new AnimationWindow(finished, handles, background, once: once))
         {
             window.Icon = icon;
             if (finished == null || !finished()) Application.Run(window);

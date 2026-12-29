@@ -78,6 +78,7 @@ class 設定パネル(QDialog):
         self.サイド, self.一覧 = パネル(余白=12, 種類="settingsSide")
         枠.addWidget(self.サイド)
         self.一覧.setSpacing(4)
+        self.一覧.setAlignment(Qt.AlignmentFlag.AlignTop)
         ロゴ = ツールロゴ()
         ロゴ.setFixedSize(24, 24)
         行 = 横並び(self.一覧, ロゴ, ラベル("DIVE", "settingsBrand"), None)
@@ -120,6 +121,17 @@ class 設定パネル(QDialog):
         欄 = スクロール欄(内容)
         self.タブ.addTab(欄, 名前)
         return 欄
+
+    def 末尾ページを削除(self):
+        番号 = self.タブ.count() - 1
+        項目 = self.項目.button(番号)
+        欄 = self.タブ.widget(番号)
+        self.タブ.removeTab(番号)
+        self.項目.removeButton(項目)
+        self.一覧.removeWidget(項目)
+        項目.hide()
+        項目.deleteLater()
+        欄.deleteLater()
 
     def 選択を表示(self, 番号):
         self.項目.button(番号).setChecked(True)

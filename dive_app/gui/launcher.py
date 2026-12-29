@@ -5,11 +5,12 @@ import mmap
 import os
 import re
 import struct
+import subprocess
 import sys
 from ctypes import wintypes
 from pathlib import Path
 
-from ..release import ランチャー名, 開発用ランチャー
+from ..release import ランチャー名, リリース設定を読む, 開発用ランチャー
 
 
 def ランチャーを取得(配布先, 本体):
@@ -128,6 +129,36 @@ def メイン画面を表示(画面):
     画面.show()
 
 
+def 着地点を書き込む(画面, 名前):
+    ロゴ = 画面.サイドバー.logo
+    左上 = ロゴ.mapTo(画面, ロゴ.rect().topLeft())
+    倍率 = 画面.devicePixelRatioF()
+    中心X = round((左上.x() + ロゴ.width() / 2) * 倍率)
+    中心Y = round((左上.y() + ロゴ.height() / 2) * 倍率)
+    with mmap.mmap(-1, 32, tagname=名前 + "-Host") as 共有:
+        # 最後の4バイトで着地先の色を渡す。従来のランチャーは位置と幅だけを使う。
+        struct.pack_into("<QiiiI", 共有, 8, int(画面.winId()), 中心X, 中心Y,
+                         round(ロゴ.width() * 倍率), ロゴ.palette().accent().color().rgb())
+
+
+def 起動アニメーションを再生(画面):
+    ホスト = 画面.ホスト
+    if ホスト is not None:
+        # 初回起動後に変わったテーマ、倍率、サイドバーの配置も着地先に反映する。
+        着地点を書き込む(画面, ホスト.共有名)
+        if not ホスト.user.PostMessageW(ホスト.hwnd, 0x8002, int(画面.winId()), 0):  # WM_APP + 2
+            raise ctypes.WinError(ctypes.get_last_error())
+        return
+
+    # 本体を直接起動した場合は、ランチャーの単独再生を使う。
+    if getattr(sys, "frozen", False):
+        _, 配布先 = リリース設定を読む()
+        パス = ランチャーを取得(配布先, Path(sys.executable))
+    else:
+        パス = Path(__file__).resolve().parents[2] / "dist" / 開発用ランチャー
+    subprocess.Popen([str(パス), "--preview", "--once"], close_fds=True)
+
+
 def 起動完了を通知(画面=None):
     名前 = os.environ.pop("DIVE_READY_EVENT", "")
     if not 起動イベント名(名前):
@@ -135,15 +166,8 @@ def 起動完了を通知(画面=None):
     if 画面 is not None:
         画面.repaint()
         if getattr(画面, "ホスト", None) is not None:
-            ロゴ = 画面.サイドバー.logo
-            左上 = ロゴ.mapTo(画面, ロゴ.rect().topLeft())
-            倍率 = 画面.devicePixelRatioF()
-            中心X = round((左上.x() + ロゴ.width() / 2) * 倍率)
-            中心Y = round((左上.y() + ロゴ.height() / 2) * 倍率)
-            with mmap.mmap(-1, 32, tagname=名前 + "-Host") as 共有:
-                # 最後の4バイトで着地先の色を渡す。従来のランチャーは位置と幅だけを使う。
-                struct.pack_into("<QiiiI", 共有, 8, int(画面.winId()), 中心X, 中心Y,
-                                 round(ロゴ.width() * 倍率), ロゴ.palette().accent().color().rgb())
+            画面.ホスト.共有名 = 名前
+            着地点を書き込む(画面, 名前)
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.OpenEventW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
     kernel.OpenEventW.restype = wintypes.HANDLE

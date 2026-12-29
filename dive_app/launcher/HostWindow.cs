@@ -20,12 +20,16 @@ internal sealed class HostWindow : FlatWindow
         int x, int y, int width, int height, int flags);
 
     const int WM_CLOSE = 0x10, WM_SETFOCUS = 7, WM_NCCALCSIZE = 0x83, WM_GETMINMAXINFO = 0x24;
+    const int ReplayAnimation = 0x8002; // WM_APP + 2
+    readonly MemoryMappedViewAccessor handles;
+    OpeningAnimation.AnimationWindow splash;
     IntPtr child;
     bool restoring;
     bool minimized;
 
-    HostWindow(Icon icon, Color background)
+    HostWindow(Icon icon, Color background, MemoryMappedViewAccessor handles)
     {
+        this.handles = handles;
         Text = "DIVE.exe";
         Icon = icon;
         BackColor = background;
@@ -51,6 +55,13 @@ internal sealed class HostWindow : FlatWindow
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == ReplayAnimation)
+        {
+            if (child != IntPtr.Zero && m.WParam == child && GetParent(child) == Handle
+                && Visible && WindowState != FormWindowState.Minimized && splash == null)
+                Animate(true);
+            return;
+        }
         if (m.Msg == WM_NCCALCSIZE) { m.Result = IntPtr.Zero; return; }
         if (m.Msg == 0x47 && WindowState != FormWindowState.Normal) // WM_WINDOWPOSCHANGED
         {
@@ -105,27 +116,33 @@ internal sealed class HostWindow : FlatWindow
         FitChild();
     }
 
-    void Animate(MemoryMappedViewAccessor handles)
+    void Animate(bool replay = false)
     {
         try
         {
-            var splash = new OpeningAnimation.AnimationWindow(
-                () => child != IntPtr.Zero, handles, BackColor, this);
+            // 手動再生は起動時の有効設定にかかわらず、現在のテーマで一巡する。
+            bool enabled;
+            Color background = replay ? OpeningAnimation.Background(out enabled) : BackColor;
+            splash = new OpeningAnimation.AnimationWindow(
+                () => child != IntPtr.Zero, handles, background, this, replay);
             splash.FormClosed += delegate {
+                splash = null;
                 if (child == IntPtr.Zero) Hide();
                 else if (Visible) Activate();
             };
-            Show();
+            if (!replay) Show();
             splash.Show(this);
         }
         catch (Exception error)
         {
             Debug.WriteLine(error);
-            Hide();
+            if (splash != null) splash.Dispose();
+            splash = null;
+            if (!replay) Hide();
         }
     }
 
-    void WaitForApp(Task<Process> launch, EventWaitHandle ready, MemoryMappedViewAccessor handles)
+    void WaitForApp(Task<Process> launch, EventWaitHandle ready)
     {
         using (var timer = new System.Windows.Forms.Timer { Interval = 32 })
         {
@@ -170,13 +187,13 @@ internal sealed class HostWindow : FlatWindow
         using (var handles = shared.CreateViewAccessor())
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
         using (var icon = new Icon(stream))
-        using (var host = new HostWindow(icon, background))
+        using (var host = new HostWindow(icon, background, handles))
         {
             // Qt側と共有するのは親・子のHWNDと、着地点の中心座標・幅（物理ピクセル）。
             handles.Write(0, host.Handle.ToInt64());
             var launch = Task.Run(() => start(name));
-            if (animate && enabled) host.Animate(handles);
-            host.WaitForApp(launch, ready, handles);
+            if (animate && enabled) host.Animate();
+            host.WaitForApp(launch, ready);
         }
     }
 }

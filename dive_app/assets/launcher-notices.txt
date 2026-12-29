@@ -1,4 +1,7 @@
 DIVE uses an original three-layer logo for its application icon and startup animation.
+The Python logo is a trademark of the Python Software Foundation.
+https://www.python.org/community/logos/
+
 The file-code icon in the interface is adapted from Font Awesome Free 6.7.2
 by Fonticons, Inc. Its color, size and padding have been changed.
 https://github.com/FortAwesome/Font-Awesome/blob/6.7.2/svgs/solid/file-code.svg

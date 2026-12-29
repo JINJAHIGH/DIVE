@@ -66,6 +66,7 @@ for 名前 in ("oletools", "olefile", "msoffcrypto-tool", "cryptography", "pyOpe
 同梱データ += [("dive_app/assets/fontawesome/icons.json", "dive_app/assets/fontawesome")]
 同梱データ += [("dive_app/assets/app.ico", "dive_app/assets")]
 同梱データ += [("dive_app/assets/DIVE.svg", "dive_app/assets")]
+同梱データ += [("dive_app/assets/python-logo-only.png", "dive_app/assets")]
 同梱データ += [("dive_app/assets/report/*", "dive_app/assets/report")]
 同梱データ += [("dive_app/assets/help/*.png", "dive_app/assets/help")]
 # ── 2. ウィンドウ版の単一EXE ──────────────────────────────

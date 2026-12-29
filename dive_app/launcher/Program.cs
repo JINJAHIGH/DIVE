@@ -18,7 +18,7 @@ internal static class Program
         {
             if (HasOption(args, "--preview"))
             {
-                OpeningAnimation.Play(null);
+                OpeningAnimation.Play(null, once: HasOption(args, "--once"));
                 return 0;
             }
 

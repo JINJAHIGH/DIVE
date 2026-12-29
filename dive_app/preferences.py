@@ -108,6 +108,7 @@ class GUI設定:
     SQL接続: list | None = None
     SQLスキーマ候補: list | None = None
     SQL権限ロール候補: list | None = None
+    開発モード: bool = False
 
 
 def 設定を読む():
@@ -223,6 +224,8 @@ def 個人設定名(書式=None):
 
 def 個人設定を書き出す(path, settings, startup=None, include_passwords=False, *, history=None):
     values = asdict(settings)
+    # 開発用の操作は、この端末で明示的に有効にした人だけに表示する。
+    values.pop("開発モード")
     if not values["SQLスキーマ候補"]:
         from .sql.config import SQL候補
         values["SQLスキーマ候補"] = SQL候補("SQLスキーマ候補")
@@ -258,5 +261,6 @@ def 個人設定を読み込む(path, current, *, with_history=False):
             raise ValueError("SQL接続の設定が不正です。") from None
     if not isinstance(values, dict) or not values.keys() & (asdict(current).keys() | {"SQL優先ロール"}):
         raise ValueError("読み込める設定項目がありません。")
+    values.pop("開発モード", None)
     result = 設定を変換(values, current), values.get("自動起動")
     return (*result, data.get("history")) if with_history else result

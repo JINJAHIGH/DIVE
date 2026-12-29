@@ -31,10 +31,13 @@ from ..preferences import (
     既定名,
     設定を保存,
 )
+from .about_logo import グリッチ演出, ロゴボタン
 from .animated_widgets import チェックボックス, トグル
 from .color_picker import 色を表示, 色候補
 from .icon_button import アイコンラベル
+from .launcher import 起動アニメーションを再生
 from .log_view import ログ画面
+from .motion import 画面の動き
 from .password_settings import 候補設定
 from .settings_panel import 設定パネル
 from .startup import 自動起動の登録を書き込む, 自動起動の登録を読む
@@ -297,10 +300,11 @@ class 設定画面(設定パネル):
         self.情報通知 = self.通知
         情報, 情報欄 = パネル(余白=26)
         情報欄.setAlignment(Qt.AlignmentFlag.AlignVCenter)
-        アイコン = ツールロゴ()
-        アイコン.setFixedSize(68, 68)
+        self.情報ロゴ = ロゴボタン(ツールロゴ())
+        self.ロゴクリック数 = 0
+        self.情報ロゴ.clicked.connect(self.ロゴを押した)
         中央 = Qt.AlignmentFlag.AlignHCenter
-        情報欄.addWidget(アイコン, alignment=中央)
+        情報欄.addWidget(self.情報ロゴ, alignment=中央)
         情報欄.addWidget(ラベル("DIVE", "aboutBrand"), alignment=中央)
         正式名称 = ラベル(APP_FULL_NAME)
         正式名称.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -323,7 +327,48 @@ class 設定画面(設定パネル):
         self.更新欄.hide()
         親.更新.手動結果.connect(self.確認結果を表示)
         self.ページを追加("DIVE について", "dive", 情報)
-        self.一覧.addStretch()
+        self.開発ページ = None
+        self.開発モードを反映()
+
+    def ロゴを押した(self):
+        self.ロゴクリック数 += 1
+        有効 = self.保存済み.開発モード
+        if self.ロゴクリック数 < (5 if 有効 else 10):
+            return
+        self.ロゴクリック数 = 0
+        self.即時反映(開発モード=not 有効)
+        if self.保存済み.開発モード != 有効:
+            if not 有効 and 画面の動き().有効:
+                グリッチ演出(self, self.情報ロゴ)
+            self.開発モードを反映()
+            self.案内.setText("開発モード OFF" if 有効 else "開発モード ON")
+
+    def 開発モードを反映(self):
+        有効 = self.保存済み.開発モード
+        self.情報ロゴ.ロゴ.反転 = 有効
+        self.情報ロゴ.ロゴ.update()
+        if 有効 and self.開発ページ is None:
+            部品, 欄 = パネル(余白=0)
+            欄.setContentsMargins(30, 16, 30, 20)
+            再生 = ボタン("起動アニメーションを再生", self.アニメーションを再生, 強調=True,
+                        説明="設定を保存せずに閉じて、起動アニメーションを1回再生します。クリックかEscで終了できます。")
+            欄.addWidget(再生, alignment=Qt.AlignmentFlag.AlignLeft)
+            欄.addStretch()
+            self.開発ページ = self.ページを追加("開発", "code", 部品)
+        elif not 有効 and self.開発ページ is not None:
+            for 演出 in self.findChildren(グリッチ演出):
+                演出.hide()
+                演出.deleteLater()
+            self.末尾ページを削除()
+            self.開発ページ = None
+
+    def アニメーションを再生(self):
+        親 = self.parentWidget()
+        self.reject()
+        try:
+            起動アニメーションを再生(親)
+        except (OSError, ValueError) as 例外:
+            親.状態を表示(f"起動アニメーションを再生できませんでした。{例外}", 分類="設定", 水準="ERROR")
 
     def 確認結果を表示(self, 印, 文, 版):
         self.新版 = 版
@@ -424,7 +469,8 @@ class 設定画面(設定パネル):
                 self.テーマ表示(self.保存済み.外観)
             if "季節テーマ" in 変更:
                 self.季節テーマ表示(self.保存済み.季節テーマ)
-            self.エラーを表示(f"外観を保存できませんでした。{例外}")
+            対象 = "開発モード" if "開発モード" in 変更 else "外観"
+            self.エラーを表示(f"{対象}を保存できませんでした。{例外}")
             return
         self.保存済み = 設定
         self.案内.clear()
@@ -493,6 +539,7 @@ class 設定画面(設定パネル):
             for 名前 in (書体.currentFont().family(),)
         )
         return GUI設定(
+            開発モード=self.保存済み.開発モード,
             SQL接続=self.SQL.値(),
             SQLスキーマ候補=self.SQL.スキーマ一覧(),
             SQL権限ロール候補=self.SQL.ロール一覧(),

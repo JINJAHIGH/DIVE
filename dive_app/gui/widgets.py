@@ -85,11 +85,16 @@ def ボタン(名前, 処理, *, 強調=False, 説明=""):
 class ツールロゴ(QWidget):
     """設定とサイドバーに、背景が透ける三層マークを描く。"""
 
+    反転 = False
+
     def paintEvent(self, イベント):
         from .icon_button import draw_icon
 
+        色 = self.palette().color(QPalette.ColorRole.Accent)
+        if self.反転:
+            色.setRgb(255 - 色.red(), 255 - 色.green(), 255 - 色.blue())
         with QPainter(self) as 筆:
-            draw_icon(筆, "dive", self.palette().color(QPalette.ColorRole.Accent), QRectF(self.rect()))
+            draw_icon(筆, "dive", 色, QRectF(self.rect()))
 
 
 class ページ見出し(QLabel):
