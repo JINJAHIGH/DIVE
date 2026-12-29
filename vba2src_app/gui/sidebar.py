@@ -87,10 +87,13 @@ class ナビ項目(QPushButton):
         self.hover.stop()
         QToolTip.hideText()
         self.keyboard_focus = False
-        if event.button() == Qt.MouseButton.LeftButton and self.isChecked() and self is self.bar.選択中:
-            self.bar.選択背景.つかむ(event)
-            event.accept()
-            return
+        if event.button() == Qt.MouseButton.LeftButton and self.isCheckable():
+            枠 = self.bar.選択背景
+            点 = self.mapTo(self.bar.欄, event.position().toPoint())
+            if self is self.bar.選択中 or 枠.geometry().contains(点):
+                枠.つかむ(self, 点)
+                event.accept()
+                return
         super().mousePressEvent(event)
 
     def paint_symbol(self, painter, color, rect):
@@ -109,11 +112,12 @@ class ナビ項目(QPushButton):
         keyboard = self.hasFocus() and self.keyboard_focus
         選択枠 = self.bar.選択背景
         if not 選択枠.移動中 and (self.underMouse() or self.isDown() or keyboard):
-            tint = text.toRgb()
-            tint.setAlpha(22 if self.isDown() else 13)
-            painter.setBrush(tint)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 13, 13)
+            if not self.isChecked() and not 選択枠.geometry().intersects(self.geometry()):
+                tint = text.toRgb()
+                tint.setAlpha(22 if self.isDown() else 13)
+                painter.setBrush(tint)
+                painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 13, 13)
             if keyboard:
                 painter.setBrush(muted)
                 painter.drawRoundedRect(QRectF(4, 15, 3, 14), 1.5, 1.5)
@@ -249,29 +253,39 @@ class GlassIndicator(QWidget):
     def __init__(self, bar):
         super().__init__(bar.欄)
         self.bar = bar
+        self.押した項目 = None
         self.開始点 = None
         self.移動中 = False
         self.候補 = None
 
-    def つかむ(self, event):
-        self.開始点 = event.globalPosition().toPoint()
-        self.つかんだ高さ = event.position().toPoint().y()
+    def つかむ(self, 項目, 点):
+        self.開始点 = 点
+        self.押した項目 = 項目
+        # 切り替えアニメーションの途中でも、見えている枠の位置からつかめる。
+        self.bar.選択移動.stop()
+        self.つかんだ高さ = 点.y() - (self.y() if self.geometry().contains(点) else 項目.y())
         self.bar.auto_close.stop()
-        self.bar.選択中.setDown(True)
+        項目.setDown(True)
         # マウスを離すまでの間だけ、Escやウィンドウ切り替えも受け取る。
         QApplication.instance().installEventFilter(self)
 
-    def 移動(self, 位置):
+    def 移動(self, 点):
         if not self.移動中:
-            if (位置 - self.開始点).manhattanLength() < QApplication.startDragDistance():
+            if (点 - self.開始点).manhattanLength() < QApplication.startDragDistance():
                 return
             self.移動中 = True
-            self.bar.選択移動.stop()
-            self.bar.選択中.setDown(False)
-        点 = self.bar.欄.mapFromGlobal(位置)
+            self.押した項目.setDown(False)
         項目 = [b for b in self.bar.項目 if b.isCheckable() and b.isVisible()]
-        self.候補 = next((b for b in 項目 if b.isEnabled() and b.geometry().contains(点)), None)
-        self.bar.選択中.setCursor(Qt.CursorShape.ClosedHandCursor if self.候補 else Qt.CursorShape.ForbiddenCursor)
+        if not 項目:
+            self.離す()
+            return
+        # アイコン表示で横に少しずれても、欄内なら行の中心に最も近い項目に落とせる。
+        self.候補 = None
+        if 0 <= 点.x() < self.bar.欄.width() and 項目[0].y() <= 点.y() <= 項目[-1].geometry().bottom():
+            最寄り = min(項目, key=lambda b: abs(b.geometry().center().y() - 点.y()))
+            if 最寄り.isEnabled():
+                self.候補 = 最寄り
+        self.押した項目.setCursor(Qt.CursorShape.ClosedHandCursor if self.候補 else Qt.CursorShape.ForbiddenCursor)
         # つかんだ位置を保ったまま、ページ項目の範囲だけを上下に移動する。
         枠 = self.bar.選択中.geometry()
         枠.moveTop(max(項目[0].y(), min(点.y() - self.つかんだ高さ, 項目[-1].y())))
@@ -285,41 +299,46 @@ class GlassIndicator(QWidget):
         self.開始点 = self.候補 = None
         移動中, self.移動中 = self.移動中, False
         元 = self.bar.選択中
-        元.setDown(False)
-        元.setCursor(Qt.CursorShape.OpenHandCursor)
+        押した項目, self.押した項目 = self.押した項目, None
+        押した項目.setDown(False)
+        押した項目.setCursor(Qt.CursorShape.OpenHandCursor if 押した項目 is 元 else Qt.CursorShape.PointingHandCursor)
         if self.bar.expanded and not self.bar.固定 and not self.bar.欄.underMouse():
             self.bar.auto_close.start()
         if 移動先 is not None and (移動先 is not 元 or not 移動中):
             移動先.setFocus(Qt.FocusReason.MouseFocusReason)
             移動先.click()
-        elif 移動中:
+        if self.bar.選択中 is 元 and (移動中 or self.geometry() != 元.geometry()):
             self.bar.選択枠を合わせる()
 
     def eventFilter(self, obj, event):
         種類 = event.type()
-        元 = self.bar.選択中
+        元 = self.押した項目
         if 種類 == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
             self.離す()
             return True
-        if ((obj is 元 and 種類 in (QEvent.Type.Hide, QEvent.Type.UngrabMouse, QEvent.Type.EnabledChange))
-                or (種類 == QEvent.Type.WindowDeactivate and obj is self.bar.window())):
+        if 種類 == QEvent.Type.WindowDeactivate and obj is self.bar.window():
             self.離す()
-        elif isinstance(obj, QWidget) and 種類 == QEvent.Type.MouseMove:
+            return False
+        if obj is not 元 and obj is not self.bar.欄:
+            return False
+        if 種類 in (QEvent.Type.Hide, QEvent.Type.UngrabMouse, QEvent.Type.EnabledChange):
+            self.離す()
+            return False
+        if 種類 == QEvent.Type.MouseMove:
             if not event.buttons() & Qt.MouseButton.LeftButton:
                 self.離す()
                 return False
-            self.移動(event.globalPosition().toPoint())
-            return True
-        elif (isinstance(obj, QWidget) and 種類 == QEvent.Type.MouseButtonRelease
-              and event.button() == Qt.MouseButton.LeftButton):
-            位置 = event.globalPosition().toPoint()
-            self.移動(位置)
+        elif 種類 != QEvent.Type.MouseButtonRelease or event.button() != Qt.MouseButton.LeftButton:
+            return False
+        # 押したボタンは静止しているので、ランチャーの位置や画面の拡大率に依存しない欄内座標を使う。
+        点 = obj.mapTo(self.bar.欄, event.position().toPoint())
+        self.移動(点)
+        if 種類 == QEvent.Type.MouseButtonRelease:
             if self.移動中:
                 self.離す(self.候補)
             else:
-                self.離す(元 if 元.rect().contains(元.mapFromGlobal(位置)) else None)
-            return True
-        return False
+                self.離す(元 if 元.geometry().contains(点) else None)
+        return True
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -535,6 +554,12 @@ class サイドバー(QWidget):
             elif 種類 == QEvent.Type.Resize:
                 self.幅ハンドル.setGeometry(self.欄.width() - 5, 0, 5, self.欄.height())
                 self.幅ハンドル.raise_()
+            elif 種類 == QEvent.Type.MouseButtonPress and イベント.button() == Qt.MouseButton.LeftButton:
+                # 移動中の選択枠がボタン間の隙間に重なっている場合。
+                点 = イベント.position().toPoint()
+                if self.選択背景.isVisible() and self.選択背景.geometry().contains(点):
+                    self.選択背景.つかむ(self.選択中, 点)
+                    return True
             elif 種類 == QEvent.Type.MouseButtonDblClick and イベント.button() == Qt.MouseButton.LeftButton:
                 self.固定を切り替える()
                 return True
