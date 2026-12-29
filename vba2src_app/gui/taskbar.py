@@ -7,7 +7,8 @@ from pathlib import Path
 from string import ascii_uppercase
 from tempfile import TemporaryDirectory
 
-from ..release import ランチャー名, リリース設定を読む
+from ..release import リリース設定を読む
+from .launcher import ランチャーを取得
 
 ショートカット作成 = r"""
 $ErrorActionPreference = 'Stop'
@@ -50,23 +51,15 @@ def 通知領域設定を開く():
 
 def 起動先を取得():
     _, 配布先 = リリース設定を読む()
-    if 配布先 is not None:
-        return 配布先 / ランチャー名, "", 配布先
     実行先 = Path(sys.executable).resolve()
-    引数 = ""
-    作業先 = 実行先.parent
-    if getattr(sys, "frozen", False):
-        ランチャー = 作業先 / ランチャー名
-        if ランチャー.is_file():
-            実行先 = ランチャー
-    else:
-        スクリプト = Path(__file__).resolve().parents[2] / "vba2src.py"
-        作業先 = スクリプト.parent
-        ウィンドウ版 = 実行先.with_name("pythonw.exe")
-        if ウィンドウ版.is_file():
-            実行先 = ウィンドウ版
-        引数 = subprocess.list2cmdline([str(スクリプト)])
-    return 実行先, 引数, 作業先
+    if 配布先 is not None or getattr(sys, "frozen", False):
+        ランチャー = ランチャーを取得(配布先, 実行先)
+        return ランチャー, "", ランチャー.parent
+    スクリプト = Path(__file__).resolve().parents[2] / "vba2src.py"
+    ウィンドウ版 = 実行先.with_name("pythonw.exe")
+    if ウィンドウ版.is_file():
+        実行先 = ウィンドウ版
+    return 実行先, subprocess.list2cmdline([str(スクリプト)]), スクリプト.parent
 
 
 def PowerShellを実行(スクリプト, 環境):

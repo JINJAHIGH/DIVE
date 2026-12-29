@@ -505,9 +505,11 @@ class 設定画面(QDialog):
             self.エラーを表示(f"設定を保存できませんでした。{例外}")
             return
         try:
-            if (self.自動起動 is not None and self.自動起動.isEnabled()
-                    and self.自動起動.isChecked() != self.original_startup):
-                自動起動の登録を書き込む(self.自動起動.isChecked())
+            if self.自動起動 is not None and self.自動起動.isEnabled():
+                if self.自動起動.isChecked() != self.original_startup:
+                    自動起動の登録を書き込む(self.自動起動.isChecked())
+                elif self.original_startup:
+                    自動起動の登録を書き込む(True, 更新のみ=True)
         except (OSError, SubprocessError, ValueError) as 例外:
             self.parent().実行ログ.例外("設定", 例外)
             注意 = ""

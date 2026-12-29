@@ -80,15 +80,20 @@ internal static class Program
         string path;
         if (folder.Length == 0)
         {
-            path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "VBA2SRC.exe");
+            var directory = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
+            if (directory.Parent == null || !directory.Name.Equals("launcher", StringComparison.OrdinalIgnoreCase))
+                throw new DirectoryNotFoundException("開発用ランチャーは本体のあるフォルダ内の launcher に置いてください。");
+            path = Path.Combine(directory.Parent.FullName, "VBA2SRC.exe");
             if (!File.Exists(path))
-                throw new FileNotFoundException("ランチャーと同じフォルダに VBA2SRC.exe が必要です。\n" + path);
+                throw new FileNotFoundException("親フォルダに本体 VBA2SRC.exe が必要です。\n" + path);
         }
         else path = LatestRelease(folder);
         var start = new ProcessStartInfo(path, update ? "--after-update" : "") {
             WorkingDirectory = Path.GetDirectoryName(path),
             UseShellExecute = false
         };
+        // 手動で共有したランチャーも、再起動やスタートアップ登録で同じ場所を使う。
+        start.EnvironmentVariables["VBA2SRC_LAUNCHER_PATH"] = Application.ExecutablePath;
         if (eventName != null) start.EnvironmentVariables["VBA2SRC_READY_EVENT"] = eventName;
         return Process.Start(start);
     }

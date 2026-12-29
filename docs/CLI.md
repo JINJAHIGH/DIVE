@@ -11,7 +11,7 @@ VBAの抽出、抽出情報の取得、ファイル比較、横断検索をWindo
 | `html` | 保存済みの比較結果フォルダ | 指定した基準と対象のHTML |
 | `gui` | ページ名、入力パス、保存済み比較など | デスクトップ画面 |
 
-配布版は `VBA2SRC.exe`、ソースからの実行は `python vba2src.py` に続けて、同じコマンドと引数を指定します。引数なしでは抽出画面が開きます。OfficeファイルをEXEへドロップする操作と、旧形式の `VBA2SRC.exe "入力.xlsm" --no-ui` も利用できます。
+以下の例は `dist` 内の本体 `VBA2SRC.exe` を使います。配布版はリリース先の本体 `VBA2SRC_vX.Y.Z.exe`、ソースからの実行は `python vba2src.py` に続けて、同じコマンドと引数を指定します。引数なしでは抽出画面が開きます。OfficeファイルをEXEへドロップする操作と、旧形式の `VBA2SRC.exe "入力.xlsm" --no-ui` も利用できます。
 
 ```powershell
 .\VBA2SRC.exe --help

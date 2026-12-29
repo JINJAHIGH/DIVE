@@ -5,7 +5,6 @@ import sys
 from pathlib import Path
 from subprocess import CalledProcessError, TimeoutExpired
 
-from ..release import ランチャー名, 旧ランチャー名
 from .taskbar import PowerShellを実行, 起動先を取得
 
 起動キー = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -27,13 +26,10 @@ try {
         'remove' {
             try { [IO.File]::Delete($path) } catch [IO.DirectoryNotFoundException] {}
         }
-        { $_ -in 'write', 'migrate' } {
-            $migrate = $_ -eq 'migrate'
-            if ($migrate) {
-                if (-not [IO.File]::Exists($path)) { return }
+        'write' {
+            if ([IO.File]::Exists($path)) {
                 $current = $shell.CreateShortcut($path)
-                $old = [IO.Path]::ChangeExtension($env:VBA2SRC_SHORTCUT_TARGET, '.cmd')
-                if ($current.TargetPath -ne $old -or $current.Arguments -or $current.Description -ne 'VBA2SRC') { return }
+                if ($current.Arguments -or $current.Description -ne 'VBA2SRC') { return }
             }
             if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
                 [void][IO.Directory]::CreateDirectory($folder)
@@ -46,7 +42,7 @@ try {
                 $link.WorkingDirectory = $env:VBA2SRC_SHORTCUT_DIRECTORY
                 $link.Description = 'VBA2SRC'
                 $link.Save()
-                if ($migrate -or (Test-Path -LiteralPath $path -PathType Leaf)) {
+                if (Test-Path -LiteralPath $path -PathType Leaf) {
                     [IO.File]::Replace($stage, $path, [NullString]::Value)
                 } else {
                     [IO.File]::Move($stage, $path)
@@ -106,20 +102,6 @@ def スタートアップのリンクパス():
     return None
 
 
-def 旧ランチャーの登録を移行(配布先):
-    if os.name != "nt" or not getattr(sys, "frozen", False) or 配布先 is None:
-        return
-    from PySide6.QtCore import QFileInfo
-
-    # 同じ配布先の旧CMDを指す場合だけPowerShellで再確認し、リンクを置換する。
-    リンク = スタートアップのリンクパス()
-    if リンク is None or Path(QFileInfo(str(リンク)).symLinkTarget()) != 配布先 / 旧ランチャー名:
-        return
-    ランチャー = 配布先 / ランチャー名
-    if ランチャー.is_file():
-        ショートカットを操作("migrate", (ランチャー, "", 配布先))
-
-
 def 自動起動の登録を読む():
     if 旧登録を読む() is not None:
         return True
@@ -129,11 +111,25 @@ def 自動起動の登録を読む():
     return ショートカットを操作("read") == "1"
 
 
-def 自動起動の登録を書き込む(有効):
+def 自動起動の登録を書き込む(有効, *, 更新のみ=False):
     import winreg
 
+    # ソース実行時の設定保存で配布版のリンクをPythonに変更しない。
+    if 更新のみ and not getattr(sys, "frozen", False):
+        return
     旧登録 = 旧登録を読む()
-    起動先 = 起動先を取得() if 有効 else None
+    try:
+        起動先 = 起動先を取得() if 有効 else None
+    except FileNotFoundError:
+        if 更新のみ:
+            return
+        raise
+    if 更新のみ and 旧登録 is None:
+        from PySide6.QtCore import QFileInfo
+
+        リンク = スタートアップのリンクパス()
+        if リンク is not None and Path(QFileInfo(str(リンク)).symLinkTarget()) == 起動先[0]:
+            return
     if 旧登録 is not None:
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 起動キー, access=winreg.KEY_SET_VALUE) as キー:

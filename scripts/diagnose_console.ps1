@@ -16,7 +16,7 @@ if ($release) {
 Write-Output '=== Launcher version information ==='
 $launcherCandidates = @()
 if ($LauncherPath) {
-    $launcherCandidates += [PSCustomObject]@{Source='explicit file'; Path=$LauncherPath}
+    $launcherCandidates += [PSCustomObject]@{Source='explicit file'; Path=$LauncherPath; CheckDescription=$false}
 } else {
     $launcherRoots = @([PSCustomObject]@{Source='current directory'; Path=(Get-Location).Path})
     if ($PSScriptRoot) {
@@ -24,10 +24,11 @@ if ($LauncherPath) {
         $launcherRoots += [PSCustomObject]@{Source='script parent'; Path=(Split-Path -Parent $PSScriptRoot)}
     }
     foreach ($launcherRoot in $launcherRoots) {
-        foreach ($relativeLauncher in @('VBA2SRC_START.exe', 'dist\VBA2SRC_START.exe')) {
+        foreach ($relativeLauncher in @('VBA2SRC.exe', 'dist\launcher\VBA2SRC.exe', 'dist\release\VBA2SRC.exe')) {
             $launcherCandidates += [PSCustomObject]@{
                 Source=($launcherRoot.Source + ' / ' + $relativeLauncher)
                 Path=(Join-Path $launcherRoot.Path $relativeLauncher)
+                CheckDescription=($relativeLauncher -eq 'VBA2SRC.exe')
             }
         }
     }
@@ -37,10 +38,12 @@ foreach ($launcherCandidate in $launcherCandidates) {
     try {
         $item = Get-Item -LiteralPath $launcherCandidate.Path -ErrorAction Stop
         if ($item.PSIsContainer -or $seenLaunchers.ContainsKey($item.FullName)) { continue }
-        $seenLaunchers[$item.FullName] = $true
-        Write-Output ('Launcher source: {0}' -f $launcherCandidate.Source)
         # Inspect only the Windows version resource. Never run or load the selected EXE.
         $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($item.FullName)
+        # The main executable in dist has the same name as the launcher.
+        if ($launcherCandidate.CheckDescription -and $info.FileDescription -ne 'VBA2SRC Launcher') { continue }
+        $seenLaunchers[$item.FullName] = $true
+        Write-Output ('Launcher source: {0}' -f $launcherCandidate.Source)
         if ($info.FileDescription -eq 'VBA2SRC Launcher' -and
             $info.ProductVersion -match '\A[0-9]+\.[0-9]+\.[0-9]+\z') {
             Write-Output ('Launcher build: {0}' -f $info.ProductVersion)
@@ -57,6 +60,6 @@ foreach ($launcherCandidate in $launcherCandidates) {
 }
 if (-not $seenLaunchers.Count) {
     Write-Output 'Launcher not found. No launcher version was checked.'
-    Write-Output 'Run again with -LauncherPath followed by the full path of VBA2SRC_START.exe.'
+    Write-Output 'Run again with -LauncherPath followed by the full path of the VBA2SRC.exe launcher.'
 }
 Write-Output '=== End (no settings changed) ==='

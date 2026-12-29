@@ -55,4 +55,4 @@ viewport の縦横比は `(320*3)/(144*4)=5/3`、標準セルの横/縦比は0.5
 
 公式 [LICENSE](https://github.com/openai/codex/blob/rust-v0.179.0/LICENSE) は Apache-2.0、[NOTICE](https://github.com/openai/codex/blob/rust-v0.179.0/NOTICE) は OpenAI Codex / Copyright 2025 OpenAI と Ratatui 由来の告知を含む。同タグから取得した全文は [LICENSE.txt](licenses/codex-2026-recap/LICENSE.txt) と [NOTICE.txt](licenses/codex-2026-recap/NOTICE.txt) に保存した。
 
-[Apache License 2.0 第4条](https://www.apache.org/licenses/LICENSE-2.0) に従い、移植コードを配布する際はライセンス全文、関係する著作権・帰属表記、変更した旨を同梱する。これらは `vba2src_app/assets/launcher-notices.txt` にまとめ、ビルド・リリース時に `VBA2SRC_START.NOTICE.txt` として `VBA2SRC_START.exe` と同じフォルダへ配置する。アニメーションはランチャーEXE内に収録する。
+[Apache License 2.0 第4条](https://www.apache.org/licenses/LICENSE-2.0) に従い、移植コードを配布する際はライセンス全文、関係する著作権・帰属表記、変更した旨を同梱する。これらは `vba2src_app/assets/launcher-notices.txt` にまとめ、ランチャーの初回作成時に `VBA2SRC.NOTICE.txt` としてランチャー `VBA2SRC.exe` と同じフォルダへ出力する。手動で共有する際はこの2ファイルを一緒に渡す。アニメーションはランチャーEXE内に収録する。

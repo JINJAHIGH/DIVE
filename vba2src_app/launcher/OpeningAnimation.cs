@@ -1,4 +1,4 @@
-// 水面の描画はCodexの実装を移植・変更。出典と変更内容はVBA2SRC_START.NOTICE.txtを参照。
+// 水面の描画はCodexの実装を移植・変更。出典と変更内容はVBA2SRC.NOTICE.txtを参照。
 using System;
 using System.Diagnostics;
 using System.Drawing;

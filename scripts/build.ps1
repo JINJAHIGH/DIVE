@@ -3,7 +3,8 @@
 param(
     [Alias('Python')][string]$Python指定 = 'python',
     [ValidateSet('Release', 'Development')][string]$Mode = '',
-    [switch]$Yes
+    # 従来の呼び出しとの互換性のため、-Yes は引き続き受け付ける。
+    [Parameter(DontShow)][switch]$Yes
 )
 
 $ErrorActionPreference = 'Stop'
@@ -152,7 +153,7 @@ function 外部コマンドを実行 {
     }
 }
 
-# ── 3. 実行確認 ──────────────────────────────────────────
+# ── 3. モード選択 ────────────────────────────────────────
 $script:ルート = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $script:ログ書込器 = $null
 try {
@@ -165,7 +166,7 @@ Write-Host '  WINDOWS EXE BUILDER' -ForegroundColor DarkGray
 Write-Host ''
 Write-Host '  依存確認の後、Windows用EXEを作成します。'
 Write-Host '  不足している依存ライブラリは一件ずつ導入を確認します。' -ForegroundColor DarkGray
-Write-Host '  ビルドに進むとdist内の同名成果物を更新します。' -ForegroundColor DarkGray
+Write-Host '  dist内の本体を更新します。作成済みのランチャーはそのまま使います。' -ForegroundColor DarkGray
 Write-Host ''
 function 実行の同意を読む([string]$質問) {
     Write-Host "$質問 [y/n] " -NoNewline
@@ -186,10 +187,6 @@ $モード = if ($Mode -eq 'Release') { '0' } elseif ($Mode -eq 'Development') {
 if ($モード -eq '') { $モード = '0' }
 if ($モード -notin @('0', '1')) {
     結果を表示 '中止' '0または1を指定してください。'
-    exit 130
-}
-if (-not $Yes -and -not (実行の同意を読む 'ビルドを実行しますか？')) {
-    結果を表示 '中止' '成果物は更新していません。'
     exit 130
 }
 
@@ -218,7 +215,7 @@ try {
     }
     外部コマンドを実行 $Pythonコマンド ($Python引数 + @('scripts/check_dependencies.py', '--environment-only')) 'Python環境確認' 0 2
     if ($モード -eq '0') {
-        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'check')) '配布先の確認' 2 2
+        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'check')) '本体のリリース先の確認' 2 2
     }
 
     $Pip引数 = $Python引数 + @('-m', 'pip', '--disable-pip-version-check', '--no-input')
@@ -248,17 +245,18 @@ try {
     $配布先 = Join-Path $script:ルート 'dist'
     $実行ファイル = Join-Path $配布先 'VBA2SRC.exe'
     外部コマンドを実行 $実行ファイル @('--version') 'EXE起動確認' 88 96
-    外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'launcher', $実行ファイル)) '起動用EXEの作成' 96 98
+    外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'launcher', $実行ファイル)) '開発用ランチャーの準備' 96 98
+    $成果物 = @(
+        ('本体：' + $実行ファイル),
+        ('開発用ランチャー：' + (Join-Path $配布先 'launcher\VBA2SRC.exe'))
+    )
     if ($モード -eq '0') {
-        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'publish', $実行ファイル)) 'リリースの配置' 98 100
+        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'publish', $実行ファイル)) '共有用ランチャーの準備と本体のリリース' 98 100
+        $成果物 += '手動共有用ランチャー：' + (Join-Path $配布先 'release\VBA2SRC.exe')
     }
     進捗を表示 100 '完了'
     Write-Progress -Id 1 -Activity 'VBA2SRC EXEビルド' -Completed
-    結果を表示 '完了' 'EXEの作成と起動確認が完了しました。' @(
-        ('ランチャー：' + (Join-Path $配布先 'VBA2SRC_START.exe')),
-        ('本体：' + $実行ファイル),
-        ('ログ：' + $ログ保存先)
-    )
+    結果を表示 '完了' 'EXEの作成と起動確認が完了しました。' ($成果物 + "ログ：$ログ保存先")
     $終了コード = 0
 } catch {
     Write-Progress -Id 1 -Activity 'VBA2SRC EXEビルド' -Completed

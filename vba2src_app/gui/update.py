@@ -12,8 +12,8 @@ from PySide6.QtWidgets import QApplication
 
 from ..paths import 日本時間
 from ..preferences import 設定を保存
-from ..release import ランチャー名, リリース設定を読む, 現在版の日時, 配布状況
-from .startup import 旧ランチャーの登録を移行
+from ..release import リリース設定を読む, 現在版の日時, 配布状況
+from .launcher import ランチャーを取得
 
 
 class 更新確認(QObject):
@@ -66,20 +66,14 @@ class 更新確認(QObject):
 
         def 読む():
             日時 = "未確認"
-            配布先 = None
             try:
-                フォルダ, 配布先 = リリース設定を読む()
+                フォルダ, _ = リリース設定を読む()
                 秒 = 現在版の日時(フォルダ, self.日時中断)
                 if 秒:
                     日時 = datetime.fromtimestamp(int(秒), 日本時間).strftime("%Y/%m/%d %H:%M")
             except (OSError, ValueError, OverflowError) as error:
                 self.画面.実行ログ.例外("設定", error)
             self.日時取得完了.emit(f"リリース日時  {日時}")
-            if not self.日時中断.is_set():
-                try:
-                    旧ランチャーの登録を移行(配布先)
-                except OSError as error:
-                    self.画面.実行ログ.例外("設定", error)
 
         Thread(target=読む, daemon=True).start()
 
@@ -174,9 +168,7 @@ class 更新確認(QObject):
     def 最新版を起動(self, パス):
         try:
             _, 配布先 = リリース設定を読む()
-            ランチャー = (配布先 if 配布先 is not None else Path(パス).parent) / ランチャー名
-            if not ランチャー.is_file():
-                raise OSError(f"起動用ランチャーが見つかりません。配布フォルダを確認してください。{ランチャー}")
+            ランチャー = ランチャーを取得(配布先, Path(パス))
             subprocess.Popen(
                 [str(ランチャー), "--after-update"],
                 env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
