@@ -14,7 +14,7 @@ import msoffcrypto
 import olefile
 from oletools.olevba import decompress_stream
 
-from .forms import フォームを抽出
+from .forms import フォームの別名を取得, フォームを抽出
 from .model import プロジェクト, モジュール, 抽出結果
 from .ovba import PROJECTを解析, ディレクトリを解析, 解析エラー
 from .protection import 保護情報を解析
@@ -255,6 +255,9 @@ def プロジェクトを抽出(OLEファイル, ルート, 抽出元識別子, 
         for コード in 対象プロジェクト.保護情報["diagnostics"]
         if コード != "CANDIDATE_ENCODING_UNAVAILABLE"
     )
+    フォーム別名 = フォームの別名を取得(OLEファイル, ルート, 解析情報, プロパティ, 種類一覧)
+    for 現名 in フォーム別名:
+        種類一覧[現名] = ["form"]
     for 記述情報 in 解析情報.モジュール一覧:
         ストリーム = ルート + "VBA/" + (記述情報["stream"] or 記述情報["name"])
         対象モジュール = モジュール(
@@ -290,7 +293,8 @@ def プロジェクトを抽出(OLEファイル, ルート, 抽出元識別子, 
             例外を記録("MODULE_SOURCE_READ_FAILED")
             対象プロジェクト.失敗一覧.append("MODULE_SOURCE_READ_FAILED")
         if 対象モジュール.種類 == "form":
-            フォーム = フォームを抽出(OLEファイル, ルート + 対象モジュール.名前, 対象モジュール.名前)
+            保存名 = フォーム別名.get(対象モジュール.名前.casefold(), 対象モジュール.名前)
+            フォーム = フォームを抽出(OLEファイル, ルート + 保存名, 対象モジュール.名前)
             対象プロジェクト.フォーム一覧.append(フォーム)
             対象プロジェクト.失敗一覧.extend(フォーム["diagnostics"])
     対象プロジェクト.モジュール一覧.sort(

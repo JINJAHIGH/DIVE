@@ -83,6 +83,13 @@ def 条件付きコンパイル引数(元データ):
 def PROJECTを解析(データ, 文字コード):
     """PROJECTのプロパティとモジュール宣言を読み取る。"""
     プロパティ, 種類一覧 = {}, {}
+    宣言の種類 = {
+        "Module": "standard",
+        "Class": "class",
+        "Document": "document",
+        "DocClass": "document",  # Accessのフォーム／レポートに付随するコード。
+        "BaseClass": "form",
+    }
     for 行 in データ.decode(文字コード, errors="strict").splitlines():
         if 行.startswith("["):
             break  # Workspace以降はプロジェクトプロパティではない。
@@ -92,9 +99,9 @@ def PROJECTを解析(データ, 文字コード):
         if len(値) >= 2 and 値.startswith('"') and 値.endswith('"'):
             値 = 値[1:-1]
         プロパティ.setdefault(キー, []).append(値)
-        種類 = {"Module": "standard", "Class": "class", "Document": "document", "BaseClass": "form"}.get(キー)
+        種類 = 宣言の種類.get(キー)
         if 種類:
-            名前 = 値.split("/", 1)[0] if キー == "Document" else 値
+            名前 = 値.split("/", 1)[0] if 種類 == "document" else 値
             種類一覧.setdefault(名前.casefold(), []).append(種類)
     return プロパティ, 種類一覧
 

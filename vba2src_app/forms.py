@@ -138,6 +138,35 @@ def コントロールプロパティを取得(データ, 種類):
 
 
 # ── 2. サイトとフォームの部分解析 ──────────────────────────
+def フォームの別名を取得(OLEファイル, ルート, 解析情報, プロパティ, 種類一覧):
+    """改名後もBaseClassと保存先に旧名が残る場合、VBFrameの宣言で現名と対応付ける。"""
+    モジュール名 = {m["name"].casefold() for m in 解析情報.モジュール一覧}
+    未分類 = {m["name"].casefold() for m in 解析情報.モジュール一覧 if m["type_id"] == 0x22} - 種類一覧.keys()
+    if not 未分類:
+        return {}
+    候補 = {}
+    for 保存名 in プロパティ.get("BaseClass", []):
+        if not 保存名 or "/" in 保存名 or 保存名.casefold() in モジュール名:
+            continue
+        try:
+            パス = ルート + 保存名 + "/\x03VBFrame"
+            if not OLEファイル.exists(パス):
+                continue
+            先頭 = OLEファイル.openstream(パス).read(1024).splitlines()
+            if len(先頭) < 2 or not 先頭[0].startswith(b"VERSION "):
+                continue
+            宣言 = 先頭[1].decode(解析情報.文字コード).split()
+        except Exception:
+            # 補助情報が壊れていてもコードは「種類不明」として回収する。
+            continue
+        if len(宣言) != 3 or 宣言[:2] != ["Begin", "{C62A69F0-16DC-11CE-9E98-00AA00574A4F}"]:
+            continue
+        現名 = 宣言[2].casefold()
+        if 現名 in 未分類:
+            候補.setdefault(現名, []).append(保存名)
+    return {現名: 名前[0] for 現名, 名前 in 候補.items() if len(名前) == 1}
+
+
 def サイトを取得(OLEファイル, ストレージ):
     """サイトの識別子・種類・名前・保存フラグを読み取る。"""
     データ = OLEファイル.openstream(ストレージ + "/f").read()

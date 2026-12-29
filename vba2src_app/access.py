@@ -4,11 +4,35 @@ import io
 from dataclasses import replace
 
 from pyopenvba.access._rows import split_row
-from pyopenvba.access.database import AccessDatabase
+from pyopenvba.access.database import MSYS_OBJECTS_PAGE, OBJECT_MODULE, OBJECT_TABLE, AccessDatabase, Table
 
 from .ovba import 解析エラー
 
 Access署名一覧 = (b"Standard ACE DB\0", b"Standard Jet DB\0")
+
+
+def 必要列を読む(テーブル, *列名):
+    """現行行から指定列のみ復元し、長値を後で読み出すための生行も返す。"""
+    列番号 = [テーブル.definition.column(名前).number for 名前 in 列名]
+    for _, _, データ in テーブル.raw_rows():
+        生行 = split_row(テーブル.definition, データ)
+        値 = {番号: 生行.values.get(番号) for 番号 in 列番号}
+        yield テーブル.decode(replace(生行, values=値)), 生行
+
+
+def ストレージを探す(データベース):
+    """catalog()の全列展開を避け、VBAと無関係なMSysObjects.Lvの読取エラーを切り離す。"""
+    カタログ = Table(データベース, データベース.definition(MSYS_OBJECTS_PAGE), "MSysObjects")
+    ストレージ = None
+    モジュールあり = False
+    for 行, _ in 必要列を読む(カタログ, "Id", "Type", "Name"):
+        if 行["Type"] == OBJECT_MODULE:
+            モジュールあり = True
+        elif 行["Type"] == OBJECT_TABLE and 行["Name"] == "MSysAccessStorage":
+            if ストレージ is not None:
+                raise 解析エラー("ACCESS_STORAGE_DUPLICATE_TABLE")
+            ストレージ = Table(データベース, データベース.definition(行["Id"]), 行["Name"])
+    return ストレージ, モジュールあり
 
 
 class Accessストレージ:
@@ -24,10 +48,7 @@ class Accessストレージ:
         self.行一覧 = {}
         self.子一覧 = {}
         self.生行一覧 = {}
-        長値列 = テーブル.definition.column("Lv").number
-        for ページ, スロット, データ in テーブル.raw_rows():
-            生行 = split_row(テーブル.definition, データ)
-            行 = テーブル.decode(replace(生行, values={**生行.values, 長値列: None}))
+        for 行, 生行 in 必要列を読む(テーブル, "Id", "ParentId", "Type", "Name"):
             識別子 = 行["Id"]
             if 識別子 in self.行一覧:
                 raise 解析エラー("ACCESS_STORAGE_DUPLICATE_ID")
@@ -93,15 +114,15 @@ def Access入力を解析(データ, 候補一覧, 結果):
         結果.致命的失敗 = True
         結果.失敗一覧.append("OFFICE_ENCRYPTED_DECRYPTION_REQUIRED")
         return
-    テーブル名一覧 = データベース.table_names(include_system=True)
-    if "MSysAccessStorage" not in テーブル名一覧:
+    テーブル, モジュールあり = ストレージを探す(データベース)
+    if テーブル is None:
         # Access 2000の別ストレージをVBAなしと誤判定しない。
         結果.致命的失敗 = True
         結果.失敗一覧.append("ACCESS_STORAGE_LAYOUT_UNSUPPORTED")
         return
-    ストレージ = Accessストレージ(データベース.table("MSysAccessStorage"))
+    ストレージ = Accessストレージ(テーブル)
     if ストレージ.プロジェクト is None:
-        if any(行.type == -32761 for 行 in データベース.catalog()):
+        if モジュールあり:
             raise 解析エラー("ACCESS_VBA_STORAGE_MISSING")
         return
     対象プロジェクト = プロジェクトを抽出(
