@@ -1,6 +1,6 @@
 """メイン画面の中に設定を重ね、項目一覧と操作ボタンを固定する。"""
 
-from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QEvent, QPoint, QRectF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -53,27 +53,6 @@ def カードに影を付ける(部品):
     部品.setGraphicsEffect(影)
 
 
-class カード画像(QWidget):
-    """実際の設定項目は再配置せず、開閉中だけ画像で拡縮する。"""
-
-    def __init__(self, 親, カード):
-        super().__init__(親)
-        # 背景を塗りつぶさず、スタイルで指定した角丸の外を透明に保つ。
-        倍率 = カード.devicePixelRatioF()
-        self.画像 = QPixmap(カード.size() * 倍率)
-        self.画像.setDevicePixelRatio(倍率)
-        self.画像.fill(Qt.GlobalColor.transparent)
-        カード.render(self.画像, renderFlags=QWidget.RenderFlag.DrawChildren)
-        self.不透明度 = 0.0
-        カードに影を付ける(self)
-
-    def paintEvent(self, event):
-        with QPainter(self) as 筆:
-            筆.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-            筆.setOpacity(self.不透明度)
-            筆.drawPixmap(self.rect(), self.画像)
-
-
 class 設定の開閉(QWidget):
     """見た目だけを重ねて、設定の確定・取消とフォーカスの復帰を遅らせない。"""
 
@@ -83,20 +62,14 @@ class 設定の開閉(QWidget):
         self.setAutoFillBackground(True)
         self.setGeometry(パネル.geometry())
         self.開く = 開く
-        self.枠 = QRectF(パネル.カード.geometry())
-        self.濃さ = パネル.暗幕.濃さ
-        self.半径 = パネル.ぼかし.blurRadius()
-        背景 = QLabel(self)
-        背景.setGeometry(self.rect())
-        背景.setScaledContents(True)
-        背景.setPixmap(パネル.背景.pixmap())
-        self.ぼかし = QGraphicsBlurEffect(背景)
-        self.ぼかし.setBlurHints(QGraphicsBlurEffect.BlurHint.AnimationHint)
-        背景.setGraphicsEffect(self.ぼかし)
-        self.暗幕 = 暗幕(self)
-        self.暗幕.setGeometry(self.rect())
-        self.カード = カード画像(self, パネル.カード)
-        self.動き = QVariantAnimation(self, duration=240 if 開く else 165)
+        # 高解像度でもコマごとにぼかしや影を計算し直さない。
+        self.背景 = パネル.背景.pixmap()
+        self.ぼかし画像 = パネル.ぼかした背景()
+        余白 = 56  # 影のぼかし44pxと下方向のずれ10pxを含める。
+        self.枠 = QRectF(パネル.カード.geometry().adjusted(-余白, -余白, 余白, 余白))
+        self.カード画像 = パネル.影.grab(パネル.影.rect().adjusted(-余白, -余白, 余白, 余白))
+        パネル.カード.render(self.カード画像, QPoint(余白, 余白), renderFlags=QWidget.RenderFlag.DrawChildren)
+        self.動き = QVariantAnimation(self, duration=240 if 開く else 220)
         self.動き.setStartValue(0.0)
         self.動き.setEndValue(1.0)
         self.動き.valueChanged.connect(self.進行)
@@ -115,19 +88,28 @@ class 設定の開閉(QWidget):
         else:
             残り = t * t * (3 - 2 * t)
             濃度 = 1 - 残り
-        self.ぼかし.setBlurRadius(self.半径 * 濃度)
-        self.暗幕.濃さ = self.濃さ * 濃度
-        self.暗幕.update()
+        self.不透明度 = 濃度
         枠 = QRectF(self.枠)
         枠.setSize(枠.size() * (1 - .054 * 残り))
         枠.moveCenter(self.枠.center())
         枠.translate(0, 残り * 15)
-        self.カード.setGeometry(枠.toRect())
-        self.カード.不透明度 = 濃度
-        self.カード.update()
+        self.表示枠 = 枠.toRect()
+        self.update()
+
+    def paintEvent(self, event):
+        with QPainter(self) as 筆:
+            筆.drawPixmap(self.rect(), self.背景)
+            筆.setOpacity(1 - (1 - self.不透明度) ** 2)
+            筆.drawPixmap(self.rect(), self.ぼかし画像)
+            筆.setOpacity(self.不透明度)
+            筆.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            筆.drawPixmap(self.表示枠, self.カード画像)
 
     def eventFilter(self, 部品, event):
         種類 = event.type()
+        # 閉じた直後のEscの伝播・リピートで演出を中断しない。
+        if not self.開く and 種類 == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+            return isinstance(部品, QWidget) and 部品.window() is self.window()
         if (種類 in (QEvent.Type.MouseButtonPress, QEvent.Type.KeyPress, QEvent.Type.Wheel)
                 or (部品 is self.parentWidget() and 種類 in (QEvent.Type.Resize, QEvent.Type.Hide))):
             self.終了()
@@ -152,6 +134,7 @@ class 設定パネル(QDialog):
         self.元のフォーカス = None
         self.背面 = []
         self.背景 = QLabel(self)
+        self.背景.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.背景.setScaledContents(True)
         self.ぼかし = QGraphicsBlurEffect(self.背景)
         self.背景.setGraphicsEffect(self.ぼかし)
@@ -172,9 +155,9 @@ class 設定パネル(QDialog):
         枠.addWidget(self.サイド)
         self.一覧.setSpacing(4)
         self.一覧.setAlignment(Qt.AlignmentFlag.AlignTop)
-        ロゴ = ツールロゴ()
-        ロゴ.setFixedSize(24, 24)
-        行 = 横並び(self.一覧, ロゴ, ラベル("DIVE", "settingsBrand"), None)
+        self.サイドロゴ = ツールロゴ()
+        self.サイドロゴ.setFixedSize(24, 24)
+        行 = 横並び(self.一覧, self.サイドロゴ, ラベル("DIVE", "settingsBrand"), None)
         行.setContentsMargins(10, 9, 0, 18)
         行.setSpacing(10)
         self.項目 = QButtonGroup(self)
@@ -250,6 +233,20 @@ class 設定パネル(QDialog):
         if 画面の動き().有効 and 親.isVisible():
             設定の開閉(self, 開く)
 
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and not self.カード.geometry().contains(event.position().toPoint()):
+            event.accept()
+            self.reject()
+            return
+        super().mousePressEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape and not event.modifiers():
+            event.accept()
+            self.reject()
+            return
+        super().keyPressEvent(event)
+
     def done(self, result):
         if self.isVisible():
             self.開閉を表示(False)
@@ -295,6 +292,14 @@ class 設定パネル(QDialog):
             for 部品 in (親.centralWidget(), 親.statusBar()):
                 筆.drawPixmap(部品.pos(), 部品.grab())
         self.背景.setPixmap(画像)
+        self.ぼかし画像 = None
         self.ぼかし.setBlurRadius(9 * 倍率)
         self.暗幕.濃さ = 1 if self.palette().window().color().lightness() < 128 else .5
         self.暗幕.update()
+
+    def ぼかした背景(self):
+        # 背景が変わらなければ閉じる際にも使い、Escを押した直後から動かす。
+        if self.ぼかし画像 is None:
+            self.ぼかし画像 = self.背景.grab()
+            self.暗幕.render(self.ぼかし画像, renderFlags=QWidget.RenderFlag.DrawChildren)
+        return self.ぼかし画像

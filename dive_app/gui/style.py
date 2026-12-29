@@ -125,6 +125,7 @@ def 外観を適用(設定):
     書体.setPointSize(設定.画面サイズ)
     アプリ.setFont(書体)
     リンク = "#ffda75" if ダーク else "#825500"
+    更新色, _, _, 更新ホバー = アクセント配色("#0065ce", ダーク, 背景)
     成功, 注意, エラー = ("#81d7a2", "#ffda75", "#ff9298") if ダーク else ("#20723b", "#8a5d00", "#ad2730")
     アプリ.setStyleSheet(f"""
         QWidget#sidebar {{ background: {サイド}; border-right: 1px solid {枠}; }}
@@ -215,6 +216,11 @@ def 外観を適用(設定):
         QPushButton#accent {{ background: {強調}; color: {'#14171d' if ダーク else 'white'};
                               border-color: {強調}; font-weight: 650; }}
         QPushButton#accent:hover {{ background: {ホバー}; }}
+        QPushButton#checkForUpdates:enabled {{ background: transparent; color: {更新色};
+                                               border: 1px solid {更新色}; font-weight: 650; }}
+        QPushButton#checkForUpdates:hover:enabled, QPushButton#checkForUpdates:focus:enabled {{
+            color: {更新ホバー}; border-color: {更新ホバー};
+        }}
         QPushButton:disabled {{ background: {背景}; color: {補助}; border-color: {枠}; }}
         QPushButton#accent:disabled {{ background: {背景}; color: {補助}; border-color: {枠}; }}
         QPushButton#navigation {{ background: transparent; border: none; padding: 0; min-height: 44px; max-height: 44px; }}

@@ -310,11 +310,13 @@ class 設定画面(設定パネル):
         正式名称.setAlignment(Qt.AlignmentFlag.AlignCenter)
         正式名称.setWordWrap(True)
         情報欄.addWidget(正式名称)
+        情報欄.addSpacing(12)
         情報欄.addWidget(ラベル(f"バージョン {__version__}", "muted"), alignment=中央)
         self.リリース日時 = ラベル(親.更新.日時表示)
         情報欄.addWidget(self.リリース日時, alignment=中央)
         親.更新.日時変更.connect(self.リリース日時.setText)
-        確認 = ボタン("アップデートを確認", lambda: 親.更新.確認する(手動=True), 強調=True)
+        確認 = ボタン("アップデートを確認", lambda: 親.更新.確認する(手動=True))
+        確認.setObjectName("checkForUpdates")
         情報欄.addWidget(確認, alignment=中央)
         self.更新欄, 枠 = パネル(余白=2)
         self.更新印 = アイコンラベル("circle-check")
@@ -345,8 +347,9 @@ class 設定画面(設定パネル):
 
     def 開発モードを反映(self):
         有効 = self.保存済み.開発モード
-        self.情報ロゴ.ロゴ.反転 = 有効
-        self.情報ロゴ.ロゴ.update()
+        for ロゴ in (self.情報ロゴ.ロゴ, self.サイドロゴ):
+            ロゴ.反転 = 有効
+            ロゴ.update()
         if 有効 and self.開発ページ is None:
             部品, 欄 = パネル(余白=0)
             欄.setContentsMargins(30, 16, 30, 20)
