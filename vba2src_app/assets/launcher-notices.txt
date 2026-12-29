@@ -6,8 +6,13 @@ Modified for VBA2SRC: Farewell ocean.rs ported from Rust to C#; VBA2SRC logo,
 Japanese labels, continuous playback and EXE readiness control added.
 The earlier port of the quadrant renderer in display.rs has been replaced by
 a double-buffered Windows Forms bitmap renderer. Ocean geometry, colors,
-seeded particles and logo fade timing retained; vector logo, pixel scaling,
-per-monitor DPI handling and native text rendering added.
+and seeded particles retained. The standalone Windows launcher adds an
+animated pixel document, DPI scaling and native text rendering.
+
+The executable icon is adapted from Font Awesome Free 6.7.2 file-code
+by Fonticons, Inc. Color, size, padding and background have been changed.
+https://github.com/FortAwesome/Font-Awesome/blob/6.7.2/svgs/solid/file-code.svg
+https://creativecommons.org/licenses/by/4.0/
 
 --- Upstream NOTICE ---
 OpenAI Codex

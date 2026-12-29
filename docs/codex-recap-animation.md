@@ -41,14 +41,18 @@ viewport の縦横比は `(320*3)/(144*4)=5/3`、標準セルの横/縦比は0.5
 
 ## VBA2SRC 1.49.5 への反映と検証
 
-`vba2src_app/assets/launcher.ps1` のC#描画部に、Farewell全体と通常端末向けquadrant変換を移植した。独自の水面・光芒・粒子処理は置き換えた。元の停止処理は起動待ち用途に合わせて継続再生とし、ロゴ形状・案内文・EXE起動完了通知はVBA2SRC用を使う。端末セルの横/縦比は元の既定値0.5を使う。文字と同一内容のセルを更新から除外して、ちらつきと転送量を抑える。
+当時のPowerShellランチャー内のC#描画部に、Farewell全体と通常端末向けquadrant変換を移植した。独自の水面・光芒・粒子処理は置き換えた。元の停止処理は起動待ち用途に合わせて継続再生とし、ロゴ形状・案内文・EXE起動完了通知はVBA2SRC用を使う。端末セルの横/縦比は元の既定値0.5を使う。文字と同一内容のセルを更新から除外して、ちらつきと転送量を抑える。
 
 添付動画（6.76秒）の0〜4秒を再確認し、水面・光芒・暗部・粒子の構成を照合した。公式の式から独立に作成した倍精度の比較用実装と、移植版の0、0.5、1.5、3、12、32秒の320×144 RGBを比較し、各時刻で99.98%以上のチャンネル値が一致した。差は最大1/255で、単精度と倍精度の丸めによる範囲だった。これは公式Rustバイナリとのビット単位一致を測定したものではない。
 
 58×16から220×90まで4種類の端末サイズを検証。12秒分の差分描画59回で案内文字の領域が上書きされないこと、同じ時刻なら描画出力が空になることを確認した。32秒間のプロセス生成待ちを挿入した実行では456フレームを描画し、起動完了通知を受けた33.45秒時点で終了した。通常の起動完了通知による早期終了も確認した。
 
+## VBA2SRC 1.51.15 の起動演出
+
+[OpeningAnimation.cs](../vba2src_app/launcher/OpeningAnimation.cs) で水面と光、138個の粒子を描き、Windows Formsのダブルバッファで表示する。書類のロゴは下から光が集まり、コード記号と折り返しが現れる。共有先の応答待ちが長いときは6秒周期で再び集まる。本体の準備ができたら周期の途中でも終了する。
+
 ## 配布時の表記
 
 公式 [LICENSE](https://github.com/openai/codex/blob/rust-v0.179.0/LICENSE) は Apache-2.0、[NOTICE](https://github.com/openai/codex/blob/rust-v0.179.0/NOTICE) は OpenAI Codex / Copyright 2025 OpenAI と Ratatui 由来の告知を含む。同タグから取得した全文は [LICENSE.txt](licenses/codex-2026-recap/LICENSE.txt) と [NOTICE.txt](licenses/codex-2026-recap/NOTICE.txt) に保存した。
 
-[Apache License 2.0 第4条](https://www.apache.org/licenses/LICENSE-2.0) に従い、移植コードを配布する際はライセンス全文、関係する著作権・帰属表記、変更した旨を同梱する。1.49.8からはコードの読みやすさのため、これらを `vba2src_app/assets/launcher-notices.txt` にまとめ、ビルド・リリース時に `VBA2SRC_START.NOTICE.txt` としてCMDと同じフォルダへ配置する。CMDには変更済みである旨と同梱文書の参照だけを残す。変更内容には参照タグ、元ファイル、RustからC#への移植、VBAのロゴ・文字・実行制御への変更を記載している。アニメーション自体は引き続きCMD内に収録し、文書の読込みは起動処理に必要ない。
+[Apache License 2.0 第4条](https://www.apache.org/licenses/LICENSE-2.0) に従い、移植コードを配布する際はライセンス全文、関係する著作権・帰属表記、変更した旨を同梱する。これらは `vba2src_app/assets/launcher-notices.txt` にまとめ、ビルド・リリース時に `VBA2SRC_START.NOTICE.txt` として `VBA2SRC_START.exe` と同じフォルダへ配置する。アニメーションはランチャーEXE内に収録する。

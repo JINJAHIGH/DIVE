@@ -8,12 +8,13 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from . import __version__
 from .candidate_config import リテラル定義, 設定を読む
 
-ランチャー名 = "VBA2SRC_START.cmd"
+ランチャー名 = "VBA2SRC_START.exe"
+旧ランチャー名 = "VBA2SRC_START.cmd"
 ランチャー表記名 = "VBA2SRC_START.NOTICE.txt"
 版の書式 = r"\d+\.\d+\.\d+"
 
@@ -122,110 +123,99 @@ def 配布状況(フォルダ, 中断=None):
     return 現在版, 最新版
 
 
-def ランチャー本文(実行先):
-    # UTF-8への切り替えを先に行い、空白、Unicode、%を含む共有パスをそのまま渡す。
-    パス = str(実行先).replace("%", "%%")
-    演出 = (Path(__file__).parent / "assets/launcher.ps1").read_text(encoding="utf-8")
-    # 演出をCMD単独で実行できるよう末尾に収録し、自分のパスは環境変数で渡す。
-    本文 = (
-        '@echo off\nsetlocal DisableDelayedExpansion\n'
-        f'rem VBA2SRC-LAUNCHER-VERSION: {__version__}\n'
-        'rem VBA2SRC-RENDERER: window-v1\nchcp 65001 >nul\n'
-        'set "VBA2SRC_LAUNCH_ARGUMENT="\n'
-        'if /i "%~1"=="--after-update" set "VBA2SRC_LAUNCH_ARGUMENT=--after-update"\n'
-        '\nrem ── 1. 起動方法の選択 ──────────────────────────────\n'
-        'rem --no-animation を指定した場合は、演出を使わず本体を起動する。\n'
-        'if /i "%~1"=="--no-animation" goto launch\n'
-        '\nrem ── 2. アニメーションと本体を並行して起動 ──────────\n'
-        'rem このCMD自身のパスと本体のパスを、環境変数でPowerShellへ渡す。\n'
-        'set "VBA2SRC_LAUNCHER=%~f0"\n'
-        f'set "VBA2SRC_TARGET={パス}"\n'
-        'rem 末尾の専用マーカー以降をUTF-8で読み、PowerShellとして実行する。\n'
-        '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" '
-        '-NoLogo -NoProfile -NonInteractive -STA -Command '
-        '"try { $s = [IO.File]::ReadAllText($env:VBA2SRC_LAUNCHER, [Text.Encoding]::UTF8); '
-        "& ([scriptblock]::Create(($s -split '(?m)^# VBA2SRC-INTRO\\r?$', 2)[1])) } catch { exit 1 }\" 2>nul\n"
-        'rem 正常終了なら、本体の二重起動を避けてこのCMDも終了する。\n'
-        'if not errorlevel 1 exit /b 0\n'
-        '\nrem ── 3. 演出を省略する場合と、演出側で起動できなかった場合 ──\n'
-        f':launch\nstart "" "{パス}" %VBA2SRC_LAUNCH_ARGUMENT%\nexit /b %errorlevel%\n\n'
-        'rem ここから下はCMDとして実行しない。次のマーカー行は変更しないこと。\n'
-        '# VBA2SRC-INTRO\n' + 演出
-    )
-    return 本文.replace("\n", "\r\n")
+def ランチャーをビルド(リリース先=None):
+    """開発用は隣の本体、配布用は埋め込んだ共有先の最新版を起動する。"""
+    コンパイラ = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    if not コンパイラ.is_file():
+        raise OSError("ランチャーのビルドには.NET Framework 4.x の64ビット版csc.exeが必要です。")
+    ルート = Path(__file__).resolve().parent
+    with TemporaryDirectory(prefix="VBA2SRC-launcher-") as 作業先:
+        作業 = Path(作業先)
+        shutil.copyfile(ルート / "assets/fontawesome/app.ico", 作業 / "app.ico")
+        # 共有パスはソースやコマンドに展開せず、UTF-8リソースとしてそのまま収録する。
+        (作業 / "release.txt").write_text(str(リリース先 or ""), encoding="utf-8")
+        (作業 / "Version.cs").write_text(
+            'using System.Reflection;\n'
+            f'[assembly: AssemblyVersion("{__version__}.0")]\n'
+            f'[assembly: AssemblyInformationalVersion("{__version__}")]\n',
+            encoding="utf-8",
+        )
+        結果 = subprocess.run([
+            コンパイラ, "/nologo", "/target:winexe", "/platform:x64", "/optimize+",
+            "/codepage:65001", "/utf8output", f"/out:{ランチャー名}",
+            "/win32icon:app.ico", "/resource:app.ico", "/resource:release.txt",
+            "/reference:System.Windows.Forms.dll,System.Drawing.dll",
+            ルート / "launcher/Program.cs", ルート / "launcher/OpeningAnimation.cs", "Version.cs",
+        ], cwd=作業, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        if 結果.returncode:
+            詳細 = (結果.stdout + 結果.stderr).decode("utf-8", errors="replace")
+            raise OSError(f"ランチャーをビルドできませんでした。\n{詳細}")
+        return (作業 / ランチャー名).read_bytes()
 
 
 def ランチャー表記を読む():
     return (Path(__file__).parent / "assets/launcher-notices.txt").read_bytes()
 
 
-def ランチャー表記を保存(保存先, 内容):
-    # 配布用文書も一時ファイルから置換し、書込み途中の内容を公開しない。
-    一時パス = None
+def ファイルを置換(保存先, 内容):
+    # 配布先と同じフォルダに一時保存し、書込み途中の内容を公開しない。
+    with NamedTemporaryFile(dir=保存先.parent, suffix=".tmp", delete_on_close=False) as 一時:
+        一時.write(内容)
+        一時.close()
+        for 試行 in range(5):
+            try:
+                Path(一時.name).replace(保存先)
+                return
+            except OSError:
+                if 試行 == 4:
+                    raise
+                time.sleep(1)
+
+
+def ランチャーを配置(配布先, 内容):
+    表記 = 配布先 / ランチャー表記名
+    元の表記 = 表記.read_bytes() if 表記.exists() else None
+    新しい表記 = ランチャー表記を読む()
+    if 元の表記 != 新しい表記:
+        ファイルを置換(表記, 新しい表記)
     try:
-        with NamedTemporaryFile(dir=保存先.parent, suffix=".tmp", delete=False) as 一時:
-            一時パス = Path(一時.name)
-            一時.write(内容)
-        一時パス.replace(保存先)
-    finally:
-        if 一時パス:
-            一時パス.unlink(missing_ok=True)
+        ファイルを置換(配布先 / ランチャー名, 内容)
+    except OSError:
+        if 元の表記 is None:
+            表記.unlink(missing_ok=True)
+        elif 元の表記 != 新しい表記:
+            ファイルを置換(表記, 元の表記)
+        raise
 
 
 def 配布する(元, リリース先, 配布先):
     版 = リリース先 / f"VBA2SRC_v{__version__}.exe"
-    ランチャー = 配布先 / ランチャー名
+    内容 = ランチャーをビルド(リリース先)
     リリース先.mkdir(parents=True, exist_ok=True)
     配布先.mkdir(parents=True, exist_ok=True)
-    表記 = 配布先 / ランチャー表記名
-    元の表記 = 表記.read_bytes() if 表記.exists() else None
-    新しい表記 = ランチャー表記を読む()
-    表記を更新済み = False
-    一時EXE = 一時CMD = None
-    try:
-        with NamedTemporaryFile(dir=リリース先, suffix=".tmp", delete=False) as 一時:
-            一時EXE = Path(一時.name)
-            with 元.open("rb") as 入力:
-                shutil.copyfileobj(入力, 一時)
-        with NamedTemporaryFile(dir=配布先, suffix=".tmp", delete=False) as 一時:
-            一時CMD = Path(一時.name)
-            一時.write(ランチャー本文(版).encode("utf-8"))
+    with NamedTemporaryFile(dir=リリース先, suffix=".tmp", delete_on_close=False) as 一時:
+        with 元.open("rb") as 入力:
+            shutil.copyfileobj(入力, 一時)
+        一時.close()
         # Windowsのrenameは既存の同名EXEを上書きしない。
-        一時EXE.rename(版)
-        try:
-            # 新しいCMDを公開する前に、その配布に必要な文書を揃える。
-            if 元の表記 != 新しい表記:
-                ランチャー表記を保存(表記, 新しい表記)
-                表記を更新済み = True
-            for 試行 in range(5):
-                try:
-                    一時CMD.replace(ランチャー)
-                    break
-                except OSError:
-                    if 試行 == 4:
-                        raise
-                    time.sleep(1)
-        except OSError:
-            版.unlink(missing_ok=True)
-            if 表記を更新済み:
-                if 元の表記 is None:
-                    表記.unlink(missing_ok=True)
-                else:
-                    ランチャー表記を保存(表記, 元の表記)
-            raise
-    finally:
-        for パス in (一時EXE, 一時CMD):
-            if パス:
-                パス.unlink(missing_ok=True)
-    return 版, ランチャー
+        Path(一時.name).rename(版)
+    try:
+        ランチャーを配置(配布先, 内容)
+    except OSError:
+        版.unlink(missing_ok=True)
+        raise
+    (配布先 / 旧ランチャー名).unlink(missing_ok=True)
+    return 版, 配布先 / ランチャー名
 
 
 def メイン(処理, *引数):
     if 処理 == "launcher":
         実行先 = Path(引数[0]).absolute()
+        if 実行先.name.lower() != "vba2src.exe" or not 実行先.is_file():
+            raise FileNotFoundError(f"開発用ランチャーには同じフォルダのVBA2SRC.exeが必要です。{実行先}")
         ランチャー = 実行先.parent / ランチャー名
-        ランチャー表記を保存(実行先.parent / ランチャー表記名, ランチャー表記を読む())
-        ランチャー.write_bytes(ランチャー本文(実行先).encode("utf-8"))
+        ランチャーを配置(実行先.parent, ランチャーをビルド())
+        (実行先.parent / 旧ランチャー名).unlink(missing_ok=True)
         print(f"ランチャー：{ランチャー}")
         print(f"同梱文書：{実行先.parent / ランチャー表記名}")
         return

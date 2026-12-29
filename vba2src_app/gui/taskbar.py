@@ -7,6 +7,8 @@ from pathlib import Path
 from string import ascii_uppercase
 from tempfile import TemporaryDirectory
 
+from ..release import ランチャー名, リリース設定を読む
+
 ショートカット作成 = r"""
 $ErrorActionPreference = 'Stop'
 $shell = New-Object -ComObject WScript.Shell
@@ -47,10 +49,17 @@ def 通知領域設定を開く():
 
 
 def 起動先を取得():
+    _, 配布先 = リリース設定を読む()
+    if 配布先 is not None:
+        return 配布先 / ランチャー名, "", 配布先
     実行先 = Path(sys.executable).resolve()
     引数 = ""
     作業先 = 実行先.parent
-    if not getattr(sys, "frozen", False):
+    if getattr(sys, "frozen", False):
+        ランチャー = 作業先 / ランチャー名
+        if ランチャー.is_file():
+            実行先 = ランチャー
+    else:
         スクリプト = Path(__file__).resolve().parents[2] / "vba2src.py"
         作業先 = スクリプト.parent
         ウィンドウ版 = 実行先.with_name("pythonw.exe")
@@ -85,7 +94,8 @@ def ショートカットを作成(作成先, 保存先, *, 起動先=None):
 
 
 def ショートカットを用意(保存先=None):
-    _, _, 作業先 = 起動先を取得()
+    起動先 = 起動先を取得()
+    _, _, 作業先 = 起動先
     システム = Path(os.environ["SystemRoot"]) / "System32"
     subst = システム / "subst.exe"
     非表示 = dict(creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True)
@@ -105,6 +115,6 @@ def ショートカットを用意(保存先=None):
             raise OSError("ショートカット作成用の一時ドライブを割り当てられません。")
         try:
             # ピン留めで使うリンクとリンク先は、割り当て解除後も有効なパスを保存する。
-            return ショートカットを作成(f"{ドライブ}\\VBA2SRC.lnk", 保存先)
+            return ショートカットを作成(f"{ドライブ}\\VBA2SRC.lnk", 保存先, 起動先=起動先)
         finally:
             subprocess.run([str(subst), ドライブ, "/d"], check=True, **非表示)

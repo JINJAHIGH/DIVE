@@ -248,14 +248,15 @@ try {
     $配布先 = Join-Path $script:ルート 'dist'
     $実行ファイル = Join-Path $配布先 'VBA2SRC.exe'
     外部コマンドを実行 $実行ファイル @('--version') 'EXE起動確認' 88 96
-    外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'launcher', $実行ファイル)) 'ランチャーの作成' 96 96
+    外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'launcher', $実行ファイル)) '起動用EXEの作成' 96 98
     if ($モード -eq '0') {
-        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'publish', $実行ファイル)) 'リリースの配置' 96 100
+        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'publish', $実行ファイル)) 'リリースの配置' 98 100
     }
     進捗を表示 100 '完了'
     Write-Progress -Id 1 -Activity 'VBA2SRC EXEビルド' -Completed
     結果を表示 '完了' 'EXEの作成と起動確認が完了しました。' @(
-        ('EXE：' + $実行ファイル),
+        ('ランチャー：' + (Join-Path $配布先 'VBA2SRC_START.exe')),
+        ('本体：' + $実行ファイル),
         ('ログ：' + $ログ保存先)
     )
     $終了コード = 0

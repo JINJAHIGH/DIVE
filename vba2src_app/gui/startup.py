@@ -1,10 +1,11 @@
 """Windowsの現在のユーザーに対するサインイン時起動を設定する。"""
 
 import os
+import sys
 from pathlib import Path
 from subprocess import CalledProcessError, TimeoutExpired
 
-from ..release import ランチャー名, リリース設定を読む
+from ..release import ランチャー名, 旧ランチャー名
 from .taskbar import PowerShellを実行, 起動先を取得
 
 起動キー = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -26,7 +27,14 @@ try {
         'remove' {
             try { [IO.File]::Delete($path) } catch [IO.DirectoryNotFoundException] {}
         }
-        'write' {
+        { $_ -in 'write', 'migrate' } {
+            $migrate = $_ -eq 'migrate'
+            if ($migrate) {
+                if (-not [IO.File]::Exists($path)) { return }
+                $current = $shell.CreateShortcut($path)
+                $old = [IO.Path]::ChangeExtension($env:VBA2SRC_SHORTCUT_TARGET, '.cmd')
+                if ($current.TargetPath -ne $old -or $current.Arguments -or $current.Description -ne 'VBA2SRC') { return }
+            }
             if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
                 [void][IO.Directory]::CreateDirectory($folder)
             }
@@ -38,7 +46,7 @@ try {
                 $link.WorkingDirectory = $env:VBA2SRC_SHORTCUT_DIRECTORY
                 $link.Description = 'VBA2SRC'
                 $link.Save()
-                if (Test-Path -LiteralPath $path -PathType Leaf) {
+                if ($migrate -or (Test-Path -LiteralPath $path -PathType Leaf)) {
                     [IO.File]::Replace($stage, $path, [NullString]::Value)
                 } else {
                     [IO.File]::Move($stage, $path)
@@ -83,20 +91,41 @@ def 旧登録を読む():
         return None
 
 
-def 自動起動の登録を読む():
+def スタートアップのリンクパス():
     import winreg
 
-    if 旧登録を読む() is not None:
-        return True
     # Windows のリダイレクトされたスタートアップにも対応する。
     try:
         key = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
             folder = os.path.expandvars(winreg.QueryValueEx(handle, "Startup")[0])
         if Path(folder).is_absolute():
-            return (Path(folder) / "VBA2SRC.lnk").is_file()
+            return Path(folder) / "VBA2SRC.lnk"
     except OSError:
         pass
+    return None
+
+
+def 旧ランチャーの登録を移行(配布先):
+    if os.name != "nt" or not getattr(sys, "frozen", False) or 配布先 is None:
+        return
+    from PySide6.QtCore import QFileInfo
+
+    # 同じ配布先の旧CMDを指す場合だけPowerShellで再確認し、リンクを置換する。
+    リンク = スタートアップのリンクパス()
+    if リンク is None or Path(QFileInfo(str(リンク)).symLinkTarget()) != 配布先 / 旧ランチャー名:
+        return
+    ランチャー = 配布先 / ランチャー名
+    if ランチャー.is_file():
+        ショートカットを操作("migrate", (ランチャー, "", 配布先))
+
+
+def 自動起動の登録を読む():
+    if 旧登録を読む() is not None:
+        return True
+    リンク = スタートアップのリンクパス()
+    if リンク is not None:
+        return リンク.is_file()
     return ショートカットを操作("read") == "1"
 
 
@@ -104,10 +133,7 @@ def 自動起動の登録を書き込む(有効):
     import winreg
 
     旧登録 = 旧登録を読む()
-    起動先 = None
-    if 有効:
-        _, 配布先 = リリース設定を読む()
-        起動先 = (配布先 / ランチャー名, "", Path(os.environ["SystemRoot"])) if 配布先 is not None else 起動先を取得()
+    起動先 = 起動先を取得() if 有効 else None
     if 旧登録 is not None:
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 起動キー, access=winreg.KEY_SET_VALUE) as キー:
