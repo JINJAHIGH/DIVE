@@ -891,7 +891,9 @@ class メイン画面(QMainWindow):
         self.各画面の配色を更新(設定, reveal)
         if self.Git is not None and 解析設定変更 and not self.処理中:
             self.Git.タブを切り替える(self.Git.タブ.currentIndex())
-        self.状態を表示("設定を保存しました。", 分類="設定", 通知=通知)
+        # 隠し操作ではステータスバーや通知に保存メッセージを出さない。
+        if 前の設定.開発モード == 設定.開発モード:
+            self.状態を表示("設定を保存しました。", 分類="設定", 通知=通知)
         if snapshot is not None:
             self.theme_reveal.start(snapshot, self.サイドバー.外観)
 
