@@ -16,11 +16,24 @@ internal static class OpeningAnimation
 {
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
-    [DllImport("user32.dll")] static extern int GetSystemMetricsForDpi(int index, uint dpi);
-    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int attribute,
-        out NativeRect bounds, int size);
-    [StructLayout(LayoutKind.Sequential)]
-    struct NativeRect { public int Left, Top, Right, Bottom; }
+
+    internal static void Initialize()
+    {
+        SetProcessDpiAwarenessContext(new IntPtr(-4));
+        Application.EnableVisualStyles();
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+    }
+
+    internal static void Place(Form window)
+    {
+        Rectangle screen = Screen.FromPoint(Cursor.Position).WorkingArea;
+        window.Location = new Point(screen.Left + screen.Width / 2, screen.Top + screen.Height / 2);
+        float dpi = GetDpiForWindow(window.Handle) / 96f;
+        int width = Math.Min((int)(1190 * dpi), screen.Width - (int)(32 * dpi));
+        int height = Math.Min((int)(770 * dpi), screen.Height - (int)(48 * dpi));
+        window.Bounds = new Rectangle(screen.Left + (screen.Width - width) / 2,
+            screen.Top + (screen.Height - height) / 2, width, height);
+    }
 
     internal static Color Background(out bool animate)
     {
@@ -345,7 +358,7 @@ internal static class OpeningAnimation
         }
     }
 
-    sealed class AnimationWindow : Form
+    internal sealed class AnimationWindow : Form
     {
         readonly Timer timer = new Timer { Interval = 15 };
         readonly Stopwatch clock = new Stopwatch();
@@ -357,7 +370,8 @@ internal static class OpeningAnimation
         PointF target;
         int small;
 
-        public AnimationWindow(Func<bool> finished, MemoryMappedViewAccessor handles, Color background)
+        public AnimationWindow(Func<bool> finished, MemoryMappedViewAccessor handles, Color background,
+            Form host = null)
         {
             this.finished = finished;
             this.handles = handles;
@@ -367,40 +381,33 @@ internal static class OpeningAnimation
             StartPosition = FormStartPosition.Manual;
             BackColor = background;
 
-            // 本体の初期寸法（1190×770とタイトルバー）を作業領域に収める。
-            Rectangle screen = Screen.FromPoint(Cursor.Position).WorkingArea;
-            Location = new Point(screen.Left + screen.Width / 2, screen.Top + screen.Height / 2);
+            if (host == null) Place(this);
+            else
+            {
+                ShowInTaskbar = false;
+                Bounds = host.Bounds;
+                Icon = host.Icon;
+            }
             float dpi = GetDpiForWindow(Handle) / 96f;
-            int width = Math.Min((int)(1192 * dpi), screen.Width - (int)(28 * dpi));
-            int height = Math.Min((int)(804 * dpi), screen.Height - (int)(12 * dpi));
-            Bounds = new Rectangle(screen.Left + (screen.Width - width) / 2,
-                screen.Top + (screen.Height - height) / 2, width, height);
-            side = Math.Min(144 * dpi, Math.Min(width, height) * .23f);
+            side = Math.Min(144 * dpi, Math.Min(Width, Height) * .23f);
             logo = new LogoWindow((int)Math.Ceiling(side * 1.3));
             timer.Tick += Tick;
             Shown += delegate {
-                if (handles != null) handles.Write(0, Handle.ToInt64());
                 logo.Render(motion, 0, new PointF(Left + Width / 2f, Top + Height / 2f), side);
                 clock.Start();
                 logo.Show(this);
                 timer.Start();
             };
-            Click += delegate { Close(); };
             KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); };
         }
 
         bool FindTarget()
         {
-            // 旧本体や既存インスタンスへの転送では移動先がないのでそのまま閉じる。
-            IntPtr main = handles == null ? IntPtr.Zero : new IntPtr(handles.ReadInt64(8));
-            NativeRect frame;
-            const int ExtendedFrameBounds = 9;
-            if (main == IntPtr.Zero || DwmGetWindowAttribute(main, ExtendedFrameBounds, out frame, 16) != 0)
-                return false;
-            uint dpi = GetDpiForWindow(main);
-            small = GetSystemMetricsForDpi(49, dpi); // SM_CXSMICON
+            // Qtが初回レイアウトを終えてから通知する、サイドバーのロゴの実座標。
+            if (handles == null) return false;
+            small = handles.ReadInt32(24);
             if (small < 1) return false;
-            target = new PointF(frame.Left + small, frame.Top + small);
+            target = new PointF(Left + handles.ReadInt32(16), Top + handles.ReadInt32(20));
             return true;
         }
 
@@ -435,9 +442,7 @@ internal static class OpeningAnimation
         bool animate;
         Color background = Background(out animate);
         if (!animate && finished != null) return;
-        SetProcessDpiAwarenessContext(new IntPtr(-4));
-        Application.EnableVisualStyles();
-        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+        Initialize();
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
         using (var icon = new Icon(stream))
         using (var window = new AnimationWindow(finished, handles, background))

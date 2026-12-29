@@ -1,14 +1,11 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.IO.MemoryMappedFiles;
 using System.Reflection;
 using System.Text.RegularExpressions;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("VBA2SRC Launcher")]
+[assembly: AssemblyTitle("VBA2SRC.exe")]
 [assembly: AssemblyProduct("VBA2SRC")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
@@ -26,11 +23,8 @@ internal static class Program
             }
 
             bool update = HasOption(args, "--after-update");
-            if (HasOption(args, "--no-animation"))
-            {
-                using (StartApp(update, null)) return 0;
-            }
-            return Launch(update);
+            HostWindow.Run(name => StartApp(update, name), !HasOption(args, "--no-animation"));
+            return 0;
         }
         catch (Exception error)
         {
@@ -43,36 +37,6 @@ internal static class Program
     static bool HasOption(string[] args, string option)
     {
         return Array.Exists(args, arg => string.Equals(arg, option, StringComparison.OrdinalIgnoreCase));
-    }
-
-    static int Launch(bool update)
-    {
-        string name = @"Local\VBA2SRC-Ready-" + Guid.NewGuid().ToString("N");
-        using (var ready = new EventWaitHandle(false, EventResetMode.ManualReset, name))
-        {
-            // 共有先の検索やウイルス対策ソフトの検査で起動が遅れても描画を止めない。
-            var launch = Task.Run(() => StartApp(update, name));
-            try
-            {
-                using (var shared = MemoryMappedFile.CreateNew(name + "-Window", 16))
-                using (var handles = shared.CreateViewAccessor())
-                    OpeningAnimation.Play(() => ready.WaitOne(0) ||
-                        (launch.IsCompleted && (launch.IsFaulted || launch.Result.HasExited)), handles);
-            }
-            catch (Exception error)
-            {
-                // 演出だけが失敗しても、起動をやり直して二重起動しない。
-                Debug.WriteLine(error);
-            }
-
-            // Escで先に閉じた場合も起動要求を完了させる。常駐中の本体の終了は待たない。
-            using (var app = launch.GetAwaiter().GetResult())
-            {
-                if (!ready.WaitOne(0) && app.HasExited && app.ExitCode != 0)
-                    throw new InvalidOperationException("本体が起動中に終了しました。終了コード " + app.ExitCode);
-            }
-        }
-        return 0;
     }
 
     static Process StartApp(bool update, string eventName)
@@ -97,7 +61,7 @@ internal static class Program
         };
         // 再起動やスタートアップ登録で同じ場所を使う。
         start.EnvironmentVariables["VBA2SRC_LAUNCHER_PATH"] = Application.ExecutablePath;
-        if (eventName != null) start.EnvironmentVariables["VBA2SRC_READY_EVENT"] = eventName;
+        start.EnvironmentVariables["VBA2SRC_READY_EVENT"] = eventName;
         return Process.Start(start);
     }
 

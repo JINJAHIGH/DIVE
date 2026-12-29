@@ -41,10 +41,11 @@ foreach ($launcherCandidate in $launcherCandidates) {
         # Inspect only the Windows version resource. Never run or load the selected EXE.
         $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($item.FullName)
         # The main executable in dist has the same name as the launcher.
-        if ($launcherCandidate.CheckDescription -and $info.FileDescription -ne 'VBA2SRC Launcher') { continue }
+        $isLauncher = $info.FileDescription -in @('VBA2SRC Launcher', 'VBA2SRC.exe') -and $info.ProductName -eq 'VBA2SRC'
+        if ($launcherCandidate.CheckDescription -and -not $isLauncher) { continue }
         $seenLaunchers[$item.FullName] = $true
         Write-Output ('Launcher source: {0}' -f $launcherCandidate.Source)
-        if ($info.FileDescription -eq 'VBA2SRC Launcher' -and
+        if ($isLauncher -and
             $info.ProductVersion -match '\A[0-9]+\.[0-9]+\.[0-9]+\z') {
             Write-Output ('Launcher build: {0}' -f $info.ProductVersion)
             Write-Output 'Renderer: Windows Forms.'
