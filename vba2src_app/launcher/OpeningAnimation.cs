@@ -279,7 +279,8 @@ internal static class OpeningAnimation
                     break;
                 case DatabaseMark:
                     // サイドバーの database（fontawesome.py）と同じ24単位の輪郭を中心原点で描く。
-                    line.Width = 2;
+                    // 起動時は検索やGitの記号と並ぶ太さにし、上面の内側は白く残す。
+                    line.Width = 3.1f;
                     g.DrawEllipse(line, -9, -10, 18, 6);
                     g.DrawLine(line, -9, -7, -9, 7);
                     g.DrawLine(line, 9, -7, 9, 7);
