@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param([string]$LauncherPath = '')
 
-Write-Output '=== VBA2SRC startup diagnostics ==='
+Write-Output '=== DIVE startup diagnostics ==='
 Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue |
     Select-Object Caption, Version, BuildNumber, OSArchitecture | Format-List
 $frameworkKey = 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full'
@@ -24,11 +24,11 @@ if ($LauncherPath) {
         $launcherRoots += [PSCustomObject]@{Source='script parent'; Path=(Split-Path -Parent $PSScriptRoot)}
     }
     foreach ($launcherRoot in $launcherRoots) {
-        foreach ($relativeLauncher in @('VBA2SRC.exe', 'dist\launcher\VBA2SRC.exe')) {
+        foreach ($relativeLauncher in @('DIVE.exe', 'dist\launcher\DIVE.exe')) {
             $launcherCandidates += [PSCustomObject]@{
                 Source=($launcherRoot.Source + ' / ' + $relativeLauncher)
                 Path=(Join-Path $launcherRoot.Path $relativeLauncher)
-                CheckDescription=($relativeLauncher -eq 'VBA2SRC.exe')
+                CheckDescription=($relativeLauncher -eq 'DIVE.exe')
             }
         }
     }
@@ -41,7 +41,7 @@ foreach ($launcherCandidate in $launcherCandidates) {
         # Inspect only the Windows version resource. Never run or load the selected EXE.
         $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($item.FullName)
         # The main executable in dist has the same name as the launcher.
-        $isLauncher = $info.FileDescription -in @('VBA2SRC Launcher', 'VBA2SRC.exe') -and $info.ProductName -eq 'VBA2SRC'
+        $isLauncher = $info.FileDescription -in @('DIVE Launcher', 'DIVE.exe') -and $info.ProductName -eq 'DIVE'
         if ($launcherCandidate.CheckDescription -and -not $isLauncher) { continue }
         $seenLaunchers[$item.FullName] = $true
         Write-Output ('Launcher source: {0}' -f $launcherCandidate.Source)
@@ -61,6 +61,6 @@ foreach ($launcherCandidate in $launcherCandidates) {
 }
 if (-not $seenLaunchers.Count) {
     Write-Output 'Launcher not found. No launcher version was checked.'
-    Write-Output 'Run again with -LauncherPath followed by the full path of the VBA2SRC.exe launcher.'
+    Write-Output 'Run again with -LauncherPath followed by the full path of the DIVE.exe launcher.'
 }
 Write-Output '=== End (no settings changed) ==='

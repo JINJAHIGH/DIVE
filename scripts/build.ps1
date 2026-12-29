@@ -47,7 +47,7 @@ function ビルドログを表示 {
 function 進捗を表示 {
     param([int]$率, [string]$工程)
     $率 = [Math]::Max($script:進捗率, [Math]::Min(100, $率))
-    Write-Progress -Id 1 -Activity 'VBA2SRC EXEビルド' -Status "$工程 : $率%" -PercentComplete $率
+    Write-Progress -Id 1 -Activity 'DIVE EXEビルド' -Status "$工程 : $率%" -PercentComplete $率
     if ($工程 -ne $script:直前工程) {
         ビルドログを表示 ''
         ビルドログを表示 ('  > ' + $工程) Cyan
@@ -62,7 +62,7 @@ function 結果を表示 {
     # 状態を色と文言の両方で示し、ログでも読み取れる結果ブロックにする。
     ビルドログを表示 ''
     ビルドログを表示 ('  ' + ('─' * 56)) $色
-    ビルドログを表示 ('  VBA2SRC  ビルド' + $状態) $色
+    ビルドログを表示 ('  DIVE  ビルド' + $状態) $色
     ビルドログを表示 ('  ' + $説明)
     foreach ($行 in $詳細) { ビルドログを表示 ('  ' + $行) }
     ビルドログを表示 ('  ' + ('─' * 56)) $色
@@ -116,7 +116,7 @@ function 外部コマンドを実行 {
                             # PyInstallerには正確な進捗率APIがないため工程を目安にする。
                             $段階率 = switch -Regex ($行) {
                                 'Initializing module dependency graph|Analyzing modules for' { 53; break }
-                                'Analyzing .*vba2src.py' { 58; break }
+                                'Analyzing .*dive.py' { 58; break }
                                 'Processing module hooks' { 72; break }
                                 'Processing .*hook' { 62; break }
                                 'Looking for dynamic libraries' { 76; break }
@@ -157,7 +157,7 @@ function 外部コマンドを実行 {
 $script:ルート = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $script:ログ書込器 = $null
 try {
-    Write-Host (Get-Content -LiteralPath (Join-Path $script:ルート 'vba2src_app/title.txt') -Raw -Encoding UTF8) -ForegroundColor Cyan
+    Write-Host (Get-Content -LiteralPath (Join-Path $script:ルート 'dive_app/title.txt') -Raw -Encoding UTF8) -ForegroundColor Cyan
 } catch {
     結果を表示 '失敗' 'タイトルファイルを読み込めません。' @('リポジトリ全体を配置して再実行してください。')
     exit 1
@@ -215,7 +215,7 @@ try {
     }
     外部コマンドを実行 $Pythonコマンド ($Python引数 + @('scripts/check_dependencies.py', '--environment-only')) 'Python環境確認' 0 2
     if ($モード -eq '0') {
-        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'check')) '本体のリリース先とランチャーの配布先の確認' 2 2
+        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'dive_app.release', 'check')) '本体のリリース先とランチャーの配布先の確認' 2 2
     }
 
     $Pip引数 = $Python引数 + @('-m', 'pip', '--disable-pip-version-check', '--no-input')
@@ -240,32 +240,32 @@ try {
     }
     外部コマンドを実行 $Pythonコマンド ($Python引数 + @('scripts/check_dependencies.py')) '依存ライブラリの読込み確認' 13 15
     外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'pip', 'check')) '依存関係の整合性確認' 15 20
-    $ビルド引数 = $Python引数 + @('-m', 'PyInstaller', '--clean', '--noconfirm', '--log-level', 'INFO', 'VBA2SRC.spec')
+    $ビルド引数 = $Python引数 + @('-m', 'PyInstaller', '--clean', '--noconfirm', '--log-level', 'INFO', 'DIVE.spec')
     外部コマンドを実行 $Pythonコマンド $ビルド引数 'PyInstaller EXE作成' 20 88 -PyInstaller工程
     $配布先 = Join-Path $script:ルート 'dist'
-    $実行ファイル = Join-Path $配布先 'VBA2SRC.exe'
+    $実行ファイル = Join-Path $配布先 'DIVE.exe'
     外部コマンドを実行 $実行ファイル @('--version') 'EXE起動確認' 88 96
-    外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'launcher', $実行ファイル)) '開発用ランチャーの準備' 96 98
+    外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'dive_app.release', 'launcher', $実行ファイル)) '開発用ランチャーの準備' 96 98
     $成果物 = @(
         ('本体：' + $実行ファイル),
-        ('開発用ランチャー：' + (Join-Path $配布先 'launcher\VBA2SRC.exe'))
+        ('開発用ランチャー：' + (Join-Path $配布先 'launcher\DIVE.exe'))
     )
     if ($モード -eq '0') {
-        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'publish', $実行ファイル)) '配布先へのランチャー配置と本体のリリース' 98 100
-        $成果物 += '配布用ランチャー：配布用フォルダ\VBA2SRC.exe'
+        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'dive_app.release', 'publish', $実行ファイル)) '配布先へのランチャー配置と本体のリリース' 98 100
+        $成果物 += '配布用ランチャー：配布用フォルダ\DIVE.exe'
     }
     進捗を表示 100 '完了'
-    Write-Progress -Id 1 -Activity 'VBA2SRC EXEビルド' -Completed
+    Write-Progress -Id 1 -Activity 'DIVE EXEビルド' -Completed
     結果を表示 '完了' 'EXEの作成と起動確認が完了しました。' ($成果物 + "ログ：$ログ保存先")
     $終了コード = 0
 } catch {
-    Write-Progress -Id 1 -Activity 'VBA2SRC EXEビルド' -Completed
+    Write-Progress -Id 1 -Activity 'DIVE EXEビルド' -Completed
     $詳細一覧 = @('停止した工程：' + $script:直前工程)
     if ($ログ保存先) { $詳細一覧 += 'ログ：' + $ログ保存先 }
     $詳細一覧 += '詳細ログを確認し、原因を解消して再実行してください。'
     結果を表示 '失敗' $_.Exception.Message $詳細一覧
 } finally {
-    Write-Progress -Id 1 -Activity 'VBA2SRC EXEビルド' -Completed
+    Write-Progress -Id 1 -Activity 'DIVE EXEビルド' -Completed
     if ($script:ログ書込器) { $script:ログ書込器.Dispose() }
 }
 exit $終了コード
