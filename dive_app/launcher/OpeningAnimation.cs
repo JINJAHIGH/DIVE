@@ -127,44 +127,42 @@ internal static class OpeningAnimation
         enum Mark { File, Git, Sql, Excel, Word, Access, Code, Search, Exe, Compare, Python }
         static readonly Mark[] Order = (Mark[])Enum.GetValues(typeof(Mark));
 
-        static void DrawOffice(Graphics g, Mark mark, Color ink)
+        static void DrawOffice(Graphics g, Mark mark, Pen p)
         {
-            // about_logo.py と同じ角丸の面から頭文字を抜く。
-            using (var badge = new GraphicsPath(FillMode.Alternate))
-            using (var brush = new SolidBrush(ink))
+            // about_logo.py と同じ二つの輪郭に、ファイルの種類を示す頭文字を描く。
+            p.Width = 1.85f;
+            using (var sheet = new GraphicsPath())
             {
-                badge.AddArc(-10.5f, -10.5f, 7, 7, 180, 90);
-                badge.AddArc(3.5f, -10.5f, 7, 7, 270, 90);
-                badge.AddArc(3.5f, 3.5f, 7, 7, 0, 90);
-                badge.AddArc(-10.5f, 3.5f, 7, 7, 90, 90);
-                badge.CloseFigure();
-                switch (mark)
-                {
-                    case Mark.Excel:
-                        badge.AddPolygon(new[] {
-                            new PointF(-5.6f, -5.9f), new PointF(-2.3f, -5.9f), new PointF(0, -2.2f),
-                            new PointF(2.3f, -5.9f), new PointF(5.6f, -5.9f), new PointF(1.7f, -0.1f),
-                            new PointF(5.8f, 5.9f), new PointF(2.4f, 5.9f), new PointF(0, 2),
-                            new PointF(-2.4f, 5.9f), new PointF(-5.8f, 5.9f), new PointF(-1.7f, -0.1f) });
-                        break;
-                    case Mark.Word:
-                        badge.AddPolygon(new[] {
-                            new PointF(-7.9f, -5.9f), new PointF(-5.1f, -5.9f), new PointF(-3.4f, 2.1f),
-                            new PointF(-1.35f, -5.9f), new PointF(1.35f, -5.9f), new PointF(3.4f, 2.1f),
-                            new PointF(5.1f, -5.9f), new PointF(7.9f, -5.9f), new PointF(4.9f, 5.9f),
-                            new PointF(2, 5.9f), new PointF(0, -1.8f), new PointF(-2, 5.9f),
-                            new PointF(-4.9f, 5.9f) });
-                        break;
-                    case Mark.Access:
-                        badge.AddPolygon(new[] {
-                            new PointF(-6, 5.9f), new PointF(-1.55f, -5.9f), new PointF(1.55f, -5.9f),
-                            new PointF(6, 5.9f), new PointF(3.05f, 5.9f), new PointF(2.22f, 3.4f),
-                            new PointF(-2.22f, 3.4f), new PointF(-3.05f, 5.9f) });
-                        badge.AddPolygon(new[] {
-                            new PointF(-1.45f, 1.05f), new PointF(0, -3.3f), new PointF(1.45f, 1.05f) });
-                        break;
-                }
-                g.FillPath(brush, badge);
+                sheet.AddLine(-4, -6, -4, -8);
+                sheet.AddArc(-4, -10, 4, 4, 180, 90);
+                sheet.AddArc(6, -10, 4, 4, 270, 90);
+                sheet.AddArc(6, 6, 4, 4, 0, 90);
+                sheet.AddArc(-4, 6, 4, 4, 90, 90);
+                sheet.AddLine(-4, 8, -4, 6);
+                sheet.StartFigure();
+                sheet.AddArc(-10, -6, 4, 4, 180, 90);
+                sheet.AddArc(-2, -6, 4, 4, 270, 90);
+                sheet.AddArc(-2, 2, 4, 4, 0, 90);
+                sheet.AddArc(-10, 2, 4, 4, 90, 90);
+                sheet.CloseFigure();
+                g.DrawPath(p, sheet);
+            }
+            switch (mark)
+            {
+                case Mark.Excel:
+                    g.DrawLine(p, -6.35f, -3, -1.65f, 3);
+                    g.DrawLine(p, -6.35f, 3, -1.65f, -3);
+                    break;
+                case Mark.Word:
+                    p.Width = 1.4f;
+                    g.DrawLines(p, new[] { new PointF(-7.2f, -3), new PointF(-5.65f, 3),
+                        new PointF(-4, -1.2f), new PointF(-2.35f, 3), new PointF(-.8f, -3) });
+                    break;
+                case Mark.Access:
+                    p.Width = 1.65f;
+                    g.DrawLines(p, new[] { new PointF(-6.8f, 3), new PointF(-4, -3), new PointF(-1.2f, 3) });
+                    g.DrawLine(p, -5.9f, 1.25f, -2.1f, 1.25f);
+                    break;
             }
         }
 
@@ -221,7 +219,7 @@ internal static class OpeningAnimation
                     case Mark.Excel:
                     case Mark.Word:
                     case Mark.Access:
-                        DrawOffice(g, mark, ink);
+                        DrawOffice(g, mark, p);
                         break;
                     case Mark.Python:
                         DrawPython(g, ink);
