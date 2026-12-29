@@ -15,7 +15,6 @@ from .candidate_config import リテラル定義, 設定を読む
 
 ランチャー名 = "VBA2SRC.exe"
 開発用ランチャー = Path("launcher") / ランチャー名
-ランチャー表記名 = "VBA2SRC.NOTICE.txt"
 版の書式 = r"\d+\.\d+\.\d+"
 
 
@@ -154,17 +153,12 @@ def ランチャーをビルド(リリース先=None):
         return (作業 / ランチャー名).read_bytes()
 
 
-def ランチャー表記を読む():
-    return (Path(__file__).parent / "assets/launcher-notices.txt").read_bytes()
-
-
 def ランチャーを用意(ランチャー, リリース先=None):
     if ランチャー.is_file():
         print(f"既存のランチャーを使用するため作成をスキップ：{ランチャー}")
         return
     内容 = ランチャーをビルド(リリース先)
     ランチャー.parent.mkdir(parents=True, exist_ok=True)
-    表記 = ランチャー.parent / ランチャー表記名
     with NamedTemporaryFile(dir=ランチャー.parent, suffix=".tmp", delete_on_close=False) as 一時:
         一時.write(内容)
         一時.close()
@@ -176,12 +170,7 @@ def ランチャーを用意(ランチャー, リリース先=None):
                 raise
             print(f"既存のランチャーを使用するため作成をスキップ：{ランチャー}")
             return
-    try:
-        表記.write_bytes(ランチャー表記を読む())
-    except OSError:
-        ランチャー.unlink(missing_ok=True)
-        raise
-    print(f"ランチャー：{ランチャー}\n同梱文書：{表記}")
+    print(f"ランチャー：{ランチャー}")
 
 
 def 配布する(元, リリース先, 配布先):
