@@ -14,7 +14,16 @@ from PySide6.QtCore import (
     Signal,
 )
 from PySide6.QtGui import QPainter, QPainterPath, QPalette
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QMenu, QPushButton, QSizePolicy, QToolTip, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QMenu,
+    QPushButton,
+    QSizePolicy,
+    QToolTip,
+    QWidget,
+)
 
 from .. import __version__
 from .animated_widgets import glass_selection
@@ -67,7 +76,7 @@ class ナビ項目(QPushButton):
         super().leaveEvent(event)
 
     def show_name(self):
-        if self.underMouse() and not self.bar.expanded:
+        if self.underMouse() and not self.bar.expanded and not self.bar.選択背景.移動中:
             QToolTip.showText(self.mapToGlobal(self.rect().topRight()), self.text(), self, self.rect())
 
     def focusInEvent(self, event):
@@ -78,6 +87,10 @@ class ナビ項目(QPushButton):
         self.hover.stop()
         QToolTip.hideText()
         self.keyboard_focus = False
+        if event.button() == Qt.MouseButton.LeftButton and self.isChecked() and self is self.bar.選択中:
+            self.bar.選択背景.つかむ(event)
+            event.accept()
+            return
         super().mousePressEvent(event)
 
     def paint_symbol(self, painter, color, rect):
@@ -94,7 +107,8 @@ class ナビ項目(QPushButton):
         text = palette.buttonText().color()
         muted = palette.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text)
         keyboard = self.hasFocus() and self.keyboard_focus
-        if self.underMouse() or self.isDown() or keyboard:
+        選択枠 = self.bar.選択背景
+        if not 選択枠.移動中 and (self.underMouse() or self.isDown() or keyboard):
             tint = text.toRgb()
             tint.setAlpha(22 if self.isDown() else 13)
             painter.setBrush(tint)
@@ -114,7 +128,7 @@ class ナビ項目(QPushButton):
         if self.width() > 52:
             painter.setOpacity(min(1, (self.width() - 52) / 115))
             font = self.font()
-            font.setBold(self.isChecked())
+            font.setBold(self is 選択枠.候補 if 選択枠.移動中 else self.isChecked())
             painter.setFont(font)
             painter.setPen(text)
             painter.drawText(self.rect().adjusted(46, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, self.text())
@@ -230,6 +244,83 @@ class ThemeButton(ナビ項目):
 
 
 class GlassIndicator(QWidget):
+    """枠の移動中は選択を変えず、離したときだけ移動先のボタンを押す。"""
+
+    def __init__(self, bar):
+        super().__init__(bar.欄)
+        self.bar = bar
+        self.開始点 = None
+        self.移動中 = False
+        self.候補 = None
+
+    def つかむ(self, event):
+        self.開始点 = event.globalPosition().toPoint()
+        self.つかんだ高さ = event.position().toPoint().y()
+        self.bar.auto_close.stop()
+        self.bar.選択中.setDown(True)
+        # マウスを離すまでの間だけ、Escやウィンドウ切り替えも受け取る。
+        QApplication.instance().installEventFilter(self)
+
+    def 移動(self, 位置):
+        if not self.移動中:
+            if (位置 - self.開始点).manhattanLength() < QApplication.startDragDistance():
+                return
+            self.移動中 = True
+            self.bar.選択移動.stop()
+            self.bar.選択中.setDown(False)
+        点 = self.bar.欄.mapFromGlobal(位置)
+        項目 = [b for b in self.bar.項目 if b.isCheckable() and b.isVisible()]
+        self.候補 = next((b for b in 項目 if b.isEnabled() and b.geometry().contains(点)), None)
+        self.bar.選択中.setCursor(Qt.CursorShape.ClosedHandCursor if self.候補 else Qt.CursorShape.ForbiddenCursor)
+        # つかんだ位置を保ったまま、ページ項目の範囲だけを上下に移動する。
+        枠 = self.bar.選択中.geometry()
+        枠.moveTop(max(項目[0].y(), min(点.y() - self.つかんだ高さ, 項目[-1].y())))
+        self.setGeometry(枠)
+        self.bar.色を更新()
+
+    def 離す(self, 移動先=None):
+        if self.開始点 is None:
+            return
+        QApplication.instance().removeEventFilter(self)
+        self.開始点 = self.候補 = None
+        移動中, self.移動中 = self.移動中, False
+        元 = self.bar.選択中
+        元.setDown(False)
+        元.setCursor(Qt.CursorShape.OpenHandCursor)
+        if self.bar.expanded and not self.bar.固定 and not self.bar.欄.underMouse():
+            self.bar.auto_close.start()
+        if 移動先 is not None and (移動先 is not 元 or not 移動中):
+            移動先.setFocus(Qt.FocusReason.MouseFocusReason)
+            移動先.click()
+        elif 移動中:
+            self.bar.選択枠を合わせる()
+
+    def eventFilter(self, obj, event):
+        種類 = event.type()
+        元 = self.bar.選択中
+        if 種類 == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+            self.離す()
+            return True
+        if ((obj is 元 and 種類 in (QEvent.Type.Hide, QEvent.Type.UngrabMouse, QEvent.Type.EnabledChange))
+                or (種類 == QEvent.Type.WindowDeactivate and obj is self.bar.window())):
+            self.離す()
+        elif isinstance(obj, QWidget) and 種類 == QEvent.Type.MouseMove:
+            if not event.buttons() & Qt.MouseButton.LeftButton:
+                self.離す()
+                return False
+            self.移動(event.globalPosition().toPoint())
+            return True
+        elif (isinstance(obj, QWidget) and 種類 == QEvent.Type.MouseButtonRelease
+              and event.button() == Qt.MouseButton.LeftButton):
+            位置 = event.globalPosition().toPoint()
+            self.移動(位置)
+            if self.移動中:
+                self.離す(self.候補)
+            else:
+                self.離す(元 if 元.rect().contains(元.mapFromGlobal(位置)) else None)
+            return True
+        return False
+
     def paintEvent(self, event):
         painter = QPainter(self)
         glass_selection(painter, QRectF(self.rect()).adjusted(3, 3, -3, -4), 12)
@@ -258,7 +349,7 @@ class サイドバー(QWidget):
         layout.addWidget(ページ, 1)
         self.選択中 = None
         self.項目 = []
-        self.選択背景 = GlassIndicator(self.欄)
+        self.選択背景 = GlassIndicator(self)
         self.選択背景.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.選択背景.hide()
         self.選択移動 = QPropertyAnimation(self.選択背景, b"geometry", self, duration=265)
@@ -277,6 +368,7 @@ class サイドバー(QWidget):
         self.閉じる.clicked.connect(self.固定を切り替える)
         self.外観 = ThemeButton(self, 外観切替)
         self.バージョン = ラベル(f"v{__version__}", "sidebarVersion")
+        self.バージョン.setParent(self.欄)
         self.バージョン.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.バージョン.setContentsMargins(13, 0, 0, 0)
         self.バージョン.setFixedHeight(24)
@@ -333,9 +425,16 @@ class サイドバー(QWidget):
 
     def ナビ選択を表示(self, ボタン):
         if self.選択中 is not None:
+            self.選択背景.離す()
             self.選択中.removeEventFilter(self)
+            self.選択中.setCursor(Qt.CursorShape.PointingHandCursor)
         self.選択中 = ボタン
+        ボタン.setCursor(Qt.CursorShape.OpenHandCursor)
         ボタン.installEventFilter(self)
+        self.選択枠を合わせる()
+
+    def 選択枠を合わせる(self):
+        ボタン = self.選択中
         self.選択移動.stop()
         if self.選択背景.isVisible():
             self.選択移動.setStartValue(self.選択背景.geometry())
@@ -423,7 +522,7 @@ class サイドバー(QWidget):
                 return True
             if 種類 in (QEvent.Type.MouseButtonRelease, QEvent.Type.UngrabMouse):
                 self.ドラッグ開始 = None
-        if 部品 is self.選択中 and 種類 in (QEvent.Type.Move, QEvent.Type.Resize):
+        if 部品 is self.選択中 and 種類 in (QEvent.Type.Move, QEvent.Type.Resize) and not self.選択背景.移動中:
             if self.選択移動.state() == QPropertyAnimation.State.Running:
                 self.選択移動.setEndValue(部品.geometry())
             else:
@@ -431,7 +530,7 @@ class サイドバー(QWidget):
         if 部品 is self.欄:
             if 種類 == QEvent.Type.Enter:
                 self.auto_close.stop()
-            elif 種類 == QEvent.Type.Leave and self.expanded and not self.固定:
+            elif 種類 == QEvent.Type.Leave and self.expanded and not self.固定 and self.選択背景.開始点 is None:
                 self.auto_close.start()
             elif 種類 == QEvent.Type.Resize:
                 self.幅ハンドル.setGeometry(self.欄.width() - 5, 0, 5, self.欄.height())

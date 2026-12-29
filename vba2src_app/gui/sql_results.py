@@ -261,7 +261,6 @@ class 結果画面(QWidget):
         self.絞る.setToolTip("オブジェクトの種類で絞り込みます")
         self.全件 = チェックボックス("すべてのファイルを表示")
         self.全件.setChecked(not self.比較)
-        self.全件.setVisible(self.比較)
         self.全件.setToolTip("差分のないファイルも一覧に含めます。" if self.比較 else "定義取得ではすべてのファイルを表示します。")
         self.全件.toggled.connect(self.一覧更新)
         self.対象種別 = set()
@@ -270,6 +269,8 @@ class 結果画面(QWidget):
         全出力 = OutputButton("全ファイル出力", lambda folder: self.保存(False, folder))
         横並び(配置, None, 全出力, self.HTMLボタン)
         横並び(配置, self.並び順, self.絞る, self.全件, None, self.件数)
+        # 親が付く前に表示すると、ページの事前準備中に別窓が開いてフォーカスを奪う。
+        self.全件.setVisible(self.比較)
         分割 = QSplitter()
         配置.addWidget(分割, 1)
         self.ツリー = 比較ツリー()
