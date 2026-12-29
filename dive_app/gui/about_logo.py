@@ -1,51 +1,61 @@
 """「DIVE について」のロゴから、起動画面と同じ形の書類を一枚ずつ飛ばす。"""
 
 from functools import lru_cache
-from pathlib import Path
-from random import choice
+from random import choice, shuffle
 
 from PySide6.QtCore import QRectF, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QAbstractButton, QWidget
 
 from .motion import 動きを開始, 画面の動き
 
-# OpeningAnimation.Motion の書類と同じ24単位の座標系。文字も線で描く。
-書類 = 'M6 2H14L20 8V20Q20 22 18 22H6Q4 22 4 20V4Q4 2 6 2Z M14 2V8H20'
+# OpeningAnimation.Motion と同じ24単位の座標系。ヘビは片方を半回転して組み合わせる。
+ヘビ = ("M6.5 6V4.7C6.5 2.4 8 1.4 12 1.4S17.5 2.4 17.5 4.7V8"
+      "Q17.5 11.2 14.3 11.2H10Q5 11.2 5 16.2V17.5"
+      "C2.4 17.5 1.4 15.4 1.4 12S2.4 7.6 5 7.6H12V6Z "
+      "M10.5 4.2A1.1 1.1 0 1 0 8.3 4.2A1.1 1.1 0 1 0 10.5 4.2Z")
+
+
+def Office記号(文字):
+    # 頭文字をくり抜いて、背景色に関わらず同じ一色で描く。
+    return ('<path fill="currentColor" stroke="none" fill-rule="evenodd" '
+            'd="M5 1.5H19A3.5 3.5 0 0 1 22.5 5V19A3.5 3.5 0 0 1 19 22.5H5'
+            f'A3.5 3.5 0 0 1 1.5 19V5A3.5 3.5 0 0 1 5 1.5Z {文字}"/>')
+
+
 記号 = {
-    "file": "M8 13H16 M8 17H11.5",
-    "excel": "M8.55 10.9L15.45 18.2 M15.45 10.9L8.55 18.2",
-    "word": "M7.25 10.85L9.55 18.1L12 12.65L14.45 18.1L16.75 10.85",
-    "exe": ("M8 11.4H5V17.5H8 M5 14.45H7.5 M10.45 11.4L13.55 17.5 M10.45 17.5L13.55 11.4 "
-            "M19 11.4H16V17.5H19 M16 14.45H18.5"),
+    "file": ('<path d="M6 2H14L20 8V20Q20 22 18 22H6Q4 22 4 20V4Q4 2 6 2Z M14 2V8H20"/>'
+             '<path stroke-width="1.85" d="M8 13H16 M8 17H11.5"/>'),
+    "excel": Office記号("M6.4 6.1 9.7 6.1 12 9.8 14.3 6.1 17.6 6.1 "
+                      "13.7 11.9 17.8 17.9 14.4 17.9 12 14 9.6 17.9 6.2 17.9 10.3 11.9Z"),
+    "word": Office記号("M4.1 6.1 6.9 6.1 8.6 14.1 10.65 6.1 13.35 6.1 15.4 14.1 "
+                      "17.1 6.1 19.9 6.1 16.9 17.9 14 17.9 12 10.2 10 17.9 7.1 17.9Z"),
+    "access": Office記号("M6 17.9 10.45 6.1 13.55 6.1 18 17.9 15.05 17.9 "
+                      "14.22 15.4 9.78 15.4 8.95 17.9Z M10.55 13.05 12 8.7 13.45 13.05Z"),
+    "exe": ('<rect x="2" y="3" width="20" height="18" rx="2.5"/><path d="M2 7.8H22"/>'
+            '<path stroke-width="1.35" d="M8 11.4H5V17.5H8 M5 14.45H7.5 M10.45 11.4L13.55 17.5 '
+            'M10.45 17.5L13.55 11.4 M19 11.4H16V17.5H19 M16 14.45H18.5"/>'),
+    "python": (f'<g fill="currentColor" stroke="none" fill-rule="evenodd"><path d="{ヘビ}"/>'
+               f'<path transform="rotate(180 12 12)" d="{ヘビ}"/></g>'),
 }
 
 
 @lru_cache(maxsize=40)
 def 原図(種類, 色):
-    外形 = f'<path d="{書類}"/>'
-    if 種類 == "exe":
-        外形 = '<rect x="2" y="3" width="20" height="18" rx="2.5"/><path d="M2 7.8H22"/>'
-    線幅 = 1.35 if 種類 == "exe" else 1.85
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{色}" '
-           f'stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">{外形}'
-           f'<path stroke-width="{線幅}" d="{記号[種類]}"/></svg>')
+           f'stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">'
+           f'{記号[種類].replace("currentColor", 色)}</svg>')
     return QSvgRenderer(svg.encode())
 
 
 class 飛び出すファイル(QWidget):
-    def __init__(self, ボタン, 方向):
+    def __init__(self, ボタン, 方向, 種類):
         super().__init__(ボタン.parentWidget())
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setFixedSize(48, 48)
-        種類 = choice((*記号, "python"))
-        if 種類 == "python":
-            ロゴ = QPixmap(str(Path(__file__).resolve().parents[1] / "assets/python-logo-only.png"))
-            # 動きながら回転するため、先に表示倍率に合うサイズまで滑らかに縮小する。
-            self.絵 = ロゴ.scaledToWidth(round(32 * self.devicePixelRatioF()), Qt.TransformationMode.SmoothTransformation)
-        else:
-            self.絵 = 原図(種類, ボタン.palette().accent().color().name())
+        self.種類 = 種類
+        self.絵 = 原図(種類, ボタン.palette().accent().color().name())
         self.起点 = ボタン.geometry().center()
         self.横 = 方向
         self.高さ = min(self.起点.y() - 24, 154 - abs(方向) * .39)
@@ -77,15 +87,7 @@ class 飛び出すファイル(QWidget):
             筆.rotate(self.横 * .2 * t)
             筆.setOpacity(min(1, t / .16, (1 - t) / .32))
             半径 = 16 * (1 - (1 - min(t / .32, 1)) ** 3)
-            if isinstance(self.絵, QPixmap):
-                if self.絵.isNull():
-                    return
-                筆.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-                幅 = 半径 * 1.75
-                枠 = QRectF(-幅 / 2, -幅 / 2, 幅, 幅 * self.絵.height() / self.絵.width())
-                筆.drawPixmap(枠, self.絵, QRectF(self.絵.rect()))
-            else:
-                self.絵.render(筆, QRectF(-半径, -半径, 2 * 半径, 2 * 半径))
+            self.絵.render(筆, QRectF(-半径, -半径, 2 * 半径, 2 * 半径))
 
 
 class ロゴボタン(QAbstractButton):
@@ -100,12 +102,21 @@ class ロゴボタン(QAbstractButton):
         ロゴ.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.向き = choice((-1, 1))
         self.距離 = 0
+        self.残り = []
+        self.前回 = None
         self.clicked.connect(self.飛ばす)
 
     def 飛ばす(self):
+        if not self.残り:
+            self.残り = list(記号)
+            shuffle(self.残り)
+            # 一巡した直後も同じアイコンを連続させない。
+            if self.残り[-1] == self.前回:
+                self.残り.reverse()
+        self.前回 = self.残り.pop()
         # 連打でも直前の書類と重ならないように、左右へ扇状に出す。
         距離 = (64, 142, 26, 102, 178)
-        飛び出すファイル(self, self.向き * 距離[self.距離])
+        飛び出すファイル(self, self.向き * 距離[self.距離], self.前回)
         self.向き *= -1
         if self.向き > 0:
             self.距離 = (self.距離 + 1) % len(距離)

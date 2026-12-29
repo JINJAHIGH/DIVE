@@ -1,4 +1,7 @@
 DIVE uses an original three-layer logo for its application icon and startup animation.
+
+Microsoft Excel, Microsoft Word and Microsoft Access are trademarks of Microsoft Corporation.
+
 The Python logo is a trademark of the Python Software Foundation.
 https://www.python.org/community/logos/
 

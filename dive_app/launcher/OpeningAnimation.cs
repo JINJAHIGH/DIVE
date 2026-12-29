@@ -124,13 +124,73 @@ internal static class OpeningAnimation
         static readonly float[] Level = { -7, 1.1f, 8.65f };
 
         // 表示順。左右の切り替えと三層の更新は記号の数に依存させない。
-        enum Mark { File, Git, Sql, Excel, Code, Word, Search, Exe, Compare, Python }
+        enum Mark { File, Git, Sql, Excel, Word, Access, Code, Search, Exe, Compare, Python }
         static readonly Mark[] Order = (Mark[])Enum.GetValues(typeof(Mark));
-        static readonly Lazy<Bitmap> PythonLogo = new Lazy<Bitmap>(
-            () => new Bitmap(typeof(OpeningAnimation), "python-logo-only.png"));
 
-        // 書類の折り返しと外形は共通。小さいときも崩れないよう文字も線で描く。
-        static void DrawDocument(Graphics g, Pen p, Mark mark)
+        static void DrawOffice(Graphics g, Mark mark, Color ink)
+        {
+            // about_logo.py と同じ角丸の面から頭文字を抜く。
+            using (var badge = new GraphicsPath(FillMode.Alternate))
+            using (var brush = new SolidBrush(ink))
+            {
+                badge.AddArc(-10.5f, -10.5f, 7, 7, 180, 90);
+                badge.AddArc(3.5f, -10.5f, 7, 7, 270, 90);
+                badge.AddArc(3.5f, 3.5f, 7, 7, 0, 90);
+                badge.AddArc(-10.5f, 3.5f, 7, 7, 90, 90);
+                badge.CloseFigure();
+                switch (mark)
+                {
+                    case Mark.Excel:
+                        badge.AddPolygon(new[] {
+                            new PointF(-5.6f, -5.9f), new PointF(-2.3f, -5.9f), new PointF(0, -2.2f),
+                            new PointF(2.3f, -5.9f), new PointF(5.6f, -5.9f), new PointF(1.7f, -0.1f),
+                            new PointF(5.8f, 5.9f), new PointF(2.4f, 5.9f), new PointF(0, 2),
+                            new PointF(-2.4f, 5.9f), new PointF(-5.8f, 5.9f), new PointF(-1.7f, -0.1f) });
+                        break;
+                    case Mark.Word:
+                        badge.AddPolygon(new[] {
+                            new PointF(-7.9f, -5.9f), new PointF(-5.1f, -5.9f), new PointF(-3.4f, 2.1f),
+                            new PointF(-1.35f, -5.9f), new PointF(1.35f, -5.9f), new PointF(3.4f, 2.1f),
+                            new PointF(5.1f, -5.9f), new PointF(7.9f, -5.9f), new PointF(4.9f, 5.9f),
+                            new PointF(2, 5.9f), new PointF(0, -1.8f), new PointF(-2, 5.9f),
+                            new PointF(-4.9f, 5.9f) });
+                        break;
+                    case Mark.Access:
+                        badge.AddPolygon(new[] {
+                            new PointF(-6, 5.9f), new PointF(-1.55f, -5.9f), new PointF(1.55f, -5.9f),
+                            new PointF(6, 5.9f), new PointF(3.05f, 5.9f), new PointF(2.22f, 3.4f),
+                            new PointF(-2.22f, 3.4f), new PointF(-3.05f, 5.9f) });
+                        badge.AddPolygon(new[] {
+                            new PointF(-1.45f, 1.05f), new PointF(0, -3.3f), new PointF(1.45f, 1.05f) });
+                        break;
+                }
+                g.FillPath(brush, badge);
+            }
+        }
+
+        static void DrawPython(Graphics g, Color ink)
+        {
+            // about_logo.py と同じ輪郭を半回転して、二匹のヘビを組み合わせる。
+            using (var snake = new GraphicsPath())
+            using (var brush = new SolidBrush(ink))
+            {
+                snake.AddLine(-5.5f, -6, -5.5f, -7.3f);
+                snake.AddBezier(-5.5f, -7.3f, -5.5f, -9.6f, -4, -10.6f, 0, -10.6f);
+                snake.AddBezier(0, -10.6f, 4, -10.6f, 5.5f, -9.6f, 5.5f, -7.3f);
+                snake.AddBezier(5.5f, -4, 5.5f, -1.87f, 4.43f, -.8f, 2.3f, -.8f);
+                snake.AddBezier(-2, -.8f, -5.33f, -.8f, -7, .87f, -7, 4.2f);
+                snake.AddBezier(-7, 5.5f, -9.6f, 5.5f, -10.6f, 3.4f, -10.6f, 0);
+                snake.AddBezier(-10.6f, 0, -10.6f, -3.4f, -9.6f, -4.4f, -7, -4.4f);
+                snake.AddLine(0, -4.4f, 0, -6);
+                snake.CloseFigure();
+                snake.AddEllipse(-3.7f, -8.9f, 2.2f, 2.2f);
+                g.FillPath(brush, snake);
+                g.RotateTransform(180);
+                g.FillPath(brush, snake);
+            }
+        }
+
+        static void DrawDocument(Graphics g, Pen p)
         {
             using (var file = new GraphicsPath())
             {
@@ -144,22 +204,8 @@ internal static class OpeningAnimation
                 g.DrawLines(p, new[] { new PointF(2, -10), new PointF(2, -4), new PointF(8, -4) });
             }
             p.Width = 1.85f;
-            switch (mark)
-            {
-                case Mark.Excel:
-                    g.DrawLine(p, -3.45f, -1.1f, 3.45f, 6.2f);
-                    g.DrawLine(p, 3.45f, -1.1f, -3.45f, 6.2f);
-                    break;
-                case Mark.Word:
-                    g.DrawLines(p, new[] {
-                        new PointF(-4.75f, -1.15f), new PointF(-2.45f, 6.1f), new PointF(0, .65f),
-                        new PointF(2.45f, 6.1f), new PointF(4.75f, -1.15f) });
-                    break;
-                default:
-                    g.DrawLine(p, -4, 1, 3.8f, 1);
-                    g.DrawLine(p, -4, 5, -.5f, 5);
-                    break;
-            }
+            g.DrawLine(p, -4, 1, 3.8f, 1);
+            g.DrawLine(p, -4, 5, -.5f, 5);
         }
 
         static void Symbol(Graphics g, Mark mark, Color ink)
@@ -170,21 +216,15 @@ internal static class OpeningAnimation
                 switch (mark)
                 {
                     case Mark.File:
+                        DrawDocument(g, p);
+                        break;
                     case Mark.Excel:
                     case Mark.Word:
-                        DrawDocument(g, p, mark);
+                    case Mark.Access:
+                        DrawOffice(g, mark, ink);
                         break;
                     case Mark.Python:
-                        var logo = PythonLogo.Value;
-                        using (var attributes = new ImageAttributes())
-                        {
-                            attributes.SetColorMatrix(new ColorMatrix { Matrix33 = ink.A / 255f });
-                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                            // 影を含む元画像の縦横比を保ち、マーク本体を中心に置く。
-                            int height = (int)Math.Round(20.0 * logo.Height / logo.Width);
-                            g.DrawImage(logo, new Rectangle(-10, -10, 20, height),
-                                0, 0, logo.Width, logo.Height, GraphicsUnit.Pixel, attributes);
-                        }
+                        DrawPython(g, ink);
                         break;
                     case Mark.Exe:
                         using (var window = new GraphicsPath())

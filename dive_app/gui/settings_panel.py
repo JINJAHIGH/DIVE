@@ -1,6 +1,6 @@
 """メイン画面の中に設定を重ね、項目一覧と操作ボタンを固定する。"""
 
-from PySide6.QtCore import QEvent, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
@@ -15,11 +15,13 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QTabWidget,
     QVBoxLayout,
+    QWidget,
 )
 from shiboken6 import isValid
 
 from .confirmation import 暗幕
 from .icon_button import draw_icon, 丸アイコンボタン
+from .motion import 動きを開始, 画面の動き
 from .widgets import スクロール欄, ツールロゴ, パネル, ラベル, 横並び
 
 
@@ -41,6 +43,101 @@ class 設定項目(QPushButton):
             色 = QColor("#14171d" if 配色.window().color().lightness() < 128 else "white")
         with QPainter(self) as 筆:
             draw_icon(筆, self.印, 色, QRectF(12, (self.height() - 16) / 2, 16, 16))
+
+
+def カードに影を付ける(部品):
+    影 = QGraphicsDropShadowEffect(部品)
+    影.setOffset(0, 10)
+    影.setBlurRadius(44)
+    影.setColor(QColor(8, 15, 32, 85))
+    部品.setGraphicsEffect(影)
+
+
+class カード画像(QWidget):
+    """実際の設定項目は再配置せず、開閉中だけ画像で拡縮する。"""
+
+    def __init__(self, 親, カード):
+        super().__init__(親)
+        # 背景を塗りつぶさず、スタイルで指定した角丸の外を透明に保つ。
+        倍率 = カード.devicePixelRatioF()
+        self.画像 = QPixmap(カード.size() * 倍率)
+        self.画像.setDevicePixelRatio(倍率)
+        self.画像.fill(Qt.GlobalColor.transparent)
+        カード.render(self.画像, renderFlags=QWidget.RenderFlag.DrawChildren)
+        self.不透明度 = 0.0
+        カードに影を付ける(self)
+
+    def paintEvent(self, event):
+        with QPainter(self) as 筆:
+            筆.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            筆.setOpacity(self.不透明度)
+            筆.drawPixmap(self.rect(), self.画像)
+
+
+class 設定の開閉(QWidget):
+    """見た目だけを重ねて、設定の確定・取消とフォーカスの復帰を遅らせない。"""
+
+    def __init__(self, パネル, 開く):
+        super().__init__(パネル.parentWidget())
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAutoFillBackground(True)
+        self.setGeometry(パネル.geometry())
+        self.開く = 開く
+        self.枠 = QRectF(パネル.カード.geometry())
+        self.濃さ = パネル.暗幕.濃さ
+        self.半径 = パネル.ぼかし.blurRadius()
+        背景 = QLabel(self)
+        背景.setGeometry(self.rect())
+        背景.setScaledContents(True)
+        背景.setPixmap(パネル.背景.pixmap())
+        self.ぼかし = QGraphicsBlurEffect(背景)
+        self.ぼかし.setBlurHints(QGraphicsBlurEffect.BlurHint.AnimationHint)
+        背景.setGraphicsEffect(self.ぼかし)
+        self.暗幕 = 暗幕(self)
+        self.暗幕.setGeometry(self.rect())
+        self.カード = カード画像(self, パネル.カード)
+        self.動き = QVariantAnimation(self, duration=240 if 開く else 165)
+        self.動き.setStartValue(0.0)
+        self.動き.setEndValue(1.0)
+        self.動き.valueChanged.connect(self.進行)
+        self.動き.finished.connect(self.終了)
+        self.進行(0.0)
+        self.show()
+        self.raise_()
+        QApplication.instance().installEventFilter(self)
+        動きを開始(self.動き)
+
+    def 進行(self, t):
+        if self.開く:
+            # 背景が先に落ち着き、カードはわずかに弾んで等倍になる。
+            濃度 = 1 - (1 - t) ** 3
+            残り = (1 - t) ** 2 * (1 - 2.4 * t)
+        else:
+            残り = t * t * (3 - 2 * t)
+            濃度 = 1 - 残り
+        self.ぼかし.setBlurRadius(self.半径 * 濃度)
+        self.暗幕.濃さ = self.濃さ * 濃度
+        self.暗幕.update()
+        枠 = QRectF(self.枠)
+        枠.setSize(枠.size() * (1 - .054 * 残り))
+        枠.moveCenter(self.枠.center())
+        枠.translate(0, 残り * 15)
+        self.カード.setGeometry(枠.toRect())
+        self.カード.不透明度 = 濃度
+        self.カード.update()
+
+    def eventFilter(self, 部品, event):
+        種類 = event.type()
+        if (種類 in (QEvent.Type.MouseButtonPress, QEvent.Type.KeyPress, QEvent.Type.Wheel)
+                or (部品 is self.parentWidget() and 種類 in (QEvent.Type.Resize, QEvent.Type.Hide))):
+            self.終了()
+        return False
+
+    def 終了(self):
+        QApplication.instance().removeEventFilter(self)
+        self.動き.stop()
+        self.hide()
+        self.deleteLater()
 
 
 class 設定パネル(QDialog):
@@ -65,11 +162,7 @@ class 設定パネル(QDialog):
         # ボタンの押下効果と重ならないよう、影は内容を持たない面に付ける。
         self.影 = QFrame(self)
         self.影.setObjectName("settingsCard")
-        影 = QGraphicsDropShadowEffect(self.影)
-        影.setOffset(0, 10)
-        影.setBlurRadius(44)
-        影.setColor(QColor(8, 15, 32, 85))
-        self.影.setGraphicsEffect(影)
+        カードに影を付ける(self.影)
         self.カード = QFrame(self)
         self.カード.setObjectName("settingsCard")
         枠 = QHBoxLayout(self.カード)
@@ -147,6 +240,20 @@ class 設定パネル(QDialog):
             self.背面.append((部品, 部品.isEnabled()))
             部品.setEnabled(False)
         self.項目.checkedButton().setFocus()
+        self.開閉を表示(True)
+
+    def 開閉を表示(self, 開く):
+        親 = self.parentWidget()
+        for 前回 in 親.findChildren(設定の開閉, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            if 前回.isVisible():
+                前回.終了()
+        if 画面の動き().有効 and 親.isVisible():
+            設定の開閉(self, 開く)
+
+    def done(self, result):
+        if self.isVisible():
+            self.開閉を表示(False)
+        super().done(result)
 
     def hideEvent(self, event):
         self.再撮影.stop()
