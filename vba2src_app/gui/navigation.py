@@ -45,7 +45,7 @@ class 画面履歴(QObject):
         ):
             button = 丸アイコンボタン(
                 icon, title, lambda checked=False, a=action: window.ウィンドウ操作(a),
-                ホバー背景=action == "maximize", ホバー色="#e33641" if action == "close" else None,
+                ホバー背景=False, ホバー色="#e33641" if action == "close" else None,
             )
             # 抽出処理中にページが無効になっても、ウィンドウ操作は残す。
             button.setParent(self.pages.parentWidget())
