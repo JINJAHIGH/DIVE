@@ -508,7 +508,7 @@ Windows で Python 3.13 以上を用意し、リポジトリ直下から次を�
 
 `-Python指定` の既定は PATH 上の `python` です。Python ランチャーのバージョン番号や、仮想環境の実行ファイルのパスも指定できます。モードが決まると自動で依存関係を確認します。追加・変更が必要なライブラリは間接依存を含めて一件ずつ確認します。
 
-固定バージョンは `requirements.txt` と `requirements-build.txt` を参照します。実行依存は oletools、olefile、msoffcrypto-tool、pyOpenVBA、PySide6-Essentials、shiboken6 です。ビルドは PyInstaller を使用します。ビルドスクリプトは依存のバージョン・読込と pip の整合性を確認し、ビルドと `--version` による起動確認を実施します。本体は `dist/VBA2SRC.exe`、開発用ランチャーは `dist/launcher/VBA2SRC.exe`、ログは `build/logs/` に出力します。リリース時はバージョン付き本体だけをリリース先に配置します。手動共有用の `dist/release/VBA2SRC.exe` は同梱文書と一緒に共有してください。既存のランチャーは上書きしません。ビルドスクリプトの終了コードは成功 `0`、失敗 `1`、中止 `130` です。
+固定バージョンは `requirements.txt` と `requirements-build.txt` を参照します。実行依存は oletools、olefile、msoffcrypto-tool、pyOpenVBA、PySide6-Essentials、shiboken6 です。ビルドは PyInstaller を使用します。ビルドスクリプトは依存のバージョン・読込と pip の整合性を確認し、ビルドと `--version` による起動確認を実施します。本体は `dist/VBA2SRC.exe`、開発用ランチャーは `dist/launcher/VBA2SRC.exe`、ログは `build/logs/` に出力します。リリース時はバージョン付き本体を `リリース先フォルダ` に、ランチャー `VBA2SRC.exe` と同梱文書を `配布用フォルダ` に配置します。既存のランチャーは上書きしません。ビルドスクリプトの終了コードは成功 `0`、失敗 `1`、中止 `130` です。
 
 Windows x64 版には Python と、Qt WidgetsおよびWindowsでの表示に必要なQtライブラリを同梱します。`vba2src_config.py` はビルド時にEXEへ取り込まれ、設定変更は再ビルドで反映します。Git機能では、PATH上または `Git実行ファイル` で指定されたGitを使用します。パッケージ構成は [PyInstaller 定義](../VBA2SRC.spec) にあります。
 

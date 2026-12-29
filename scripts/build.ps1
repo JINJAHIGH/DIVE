@@ -215,7 +215,7 @@ try {
     }
     外部コマンドを実行 $Pythonコマンド ($Python引数 + @('scripts/check_dependencies.py', '--environment-only')) 'Python環境確認' 0 2
     if ($モード -eq '0') {
-        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'check')) '本体のリリース先の確認' 2 2
+        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'check')) '本体のリリース先とランチャーの配布先の確認' 2 2
     }
 
     $Pip引数 = $Python引数 + @('-m', 'pip', '--disable-pip-version-check', '--no-input')
@@ -251,8 +251,8 @@ try {
         ('開発用ランチャー：' + (Join-Path $配布先 'launcher\VBA2SRC.exe'))
     )
     if ($モード -eq '0') {
-        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'publish', $実行ファイル)) '共有用ランチャーの準備と本体のリリース' 98 100
-        $成果物 += '手動共有用ランチャー：' + (Join-Path $配布先 'release\VBA2SRC.exe')
+        外部コマンドを実行 $Pythonコマンド ($Python引数 + @('-m', 'vba2src_app.release', 'publish', $実行ファイル)) '配布先へのランチャー配置と本体のリリース' 98 100
+        $成果物 += '配布用ランチャー：配布用フォルダ\VBA2SRC.exe'
     }
     進捗を表示 100 '完了'
     Write-Progress -Id 1 -Activity 'VBA2SRC EXEビルド' -Completed

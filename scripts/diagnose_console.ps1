@@ -24,7 +24,7 @@ if ($LauncherPath) {
         $launcherRoots += [PSCustomObject]@{Source='script parent'; Path=(Split-Path -Parent $PSScriptRoot)}
     }
     foreach ($launcherRoot in $launcherRoots) {
-        foreach ($relativeLauncher in @('VBA2SRC.exe', 'dist\launcher\VBA2SRC.exe', 'dist\release\VBA2SRC.exe')) {
+        foreach ($relativeLauncher in @('VBA2SRC.exe', 'dist\launcher\VBA2SRC.exe')) {
             $launcherCandidates += [PSCustomObject]@{
                 Source=($launcherRoot.Source + ' / ' + $relativeLauncher)
                 Path=(Join-Path $launcherRoot.Path $relativeLauncher)

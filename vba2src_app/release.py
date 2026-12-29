@@ -15,7 +15,6 @@ from .candidate_config import リテラル定義, 設定を読む
 
 ランチャー名 = "VBA2SRC.exe"
 開発用ランチャー = Path("launcher") / ランチャー名
-共有用ランチャー = Path("release") / ランチャー名
 ランチャー表記名 = "VBA2SRC.NOTICE.txt"
 版の書式 = r"\d+\.\d+\.\d+"
 
@@ -184,14 +183,17 @@ def ランチャーを用意(ランチャー, リリース先=None):
     print(f"ランチャー：{ランチャー}\n同梱文書：{表記}")
 
 
-def 配布する(元, リリース先):
+def 配布する(元, リリース先, 配布先):
     版 = リリース先 / f"VBA2SRC_v{__version__}.exe"
-    ランチャーを用意(元.parent / 共有用ランチャー, リリース先)
+    ランチャー = 配布先 / ランチャー名
+    if ランチャー.resolve() in (元.resolve(), (元.parent / 開発用ランチャー).resolve()):
+        raise ValueError("配布用フォルダには、開発用の本体やランチャーと別の場所を指定してください。")
     リリース先.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=リリース先, suffix=".tmp", delete_on_close=False) as 一時:
         with 元.open("rb") as 入力:
             shutil.copyfileobj(入力, 一時)
         一時.close()
+        ランチャーを用意(ランチャー, リリース先)
         # Windowsのrenameは既存の同名EXEを上書きしない。
         Path(一時.name).rename(版)
     return 版
@@ -204,14 +206,14 @@ def メイン(処理, *引数):
             raise FileNotFoundError(f"開発用の本体 VBA2SRC.exe が見つかりません。{実行先}")
         ランチャーを用意(実行先.parent / 開発用ランチャー)
         return
-    リリース先 = 設定フォルダ(設定を読む(), "リリース先フォルダ")
-    if リリース先 is None:
-        raise ValueError("リリースモードでは、リリース先フォルダを設定してください。")
+    リリース先, 配布先 = リリース設定を読む()
+    if リリース先 is None or 配布先 is None:
+        raise ValueError("リリースモードでは、リリース先フォルダと配布用フォルダを設定してください。")
     版 = リリース先 / f"VBA2SRC_v{__version__}.exe"
     if 版.exists():
         raise FileExistsError(f"{版.name} は配布済みです。新しいバージョンでビルドしてください。")
     if 処理 == "publish":
-        版 = 配布する(Path(引数[0]).absolute(), リリース先)
+        版 = 配布する(Path(引数[0]).absolute(), リリース先, 配布先)
         print(f"リリース：{版}")
 
 
