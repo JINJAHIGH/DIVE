@@ -14,6 +14,8 @@ using Microsoft.Win32;
 
 internal static class OpeningAnimation
 {
+    const int DatabaseMark = 1;
+
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
 
@@ -144,10 +146,17 @@ internal static class OpeningAnimation
             for (int i = 0; i < groups.Length; i++) groups[i] = new List<PointF>();
             using (var mask = new Bitmap(48, 48))
             {
+                float center = 24;
                 using (var g = Graphics.FromImage(mask))
                 {
                     g.Clear(Color.White);
-                    g.TranslateTransform(24, 24);
+                    if (index == DatabaseMark)
+                    {
+                        // 楕円の左右を対称に採取し、雫の合流時に輪郭が半画素ずれるのを防ぐ。
+                        center = (mask.Width - 1) / 2f;
+                        g.SmoothingMode = SmoothingMode.AntiAlias;
+                    }
+                    g.TranslateTransform(center, center);
                     g.ScaleTransform(2, 2);
                     DrawMark(g, index);
                 }
@@ -155,7 +164,7 @@ internal static class OpeningAnimation
                     for (int x = 0; x < 48; x++)
                     {
                         if (mask.GetPixel(x, y).R > 128) continue;
-                        var point = new PointF((x - 24) / 2f, (y - 24) / 2f);
+                        var point = new PointF((x - center) / 2f, (y - center) / 2f);
                         float best = float.MaxValue;
                         int group = 0;
                         for (int i = 0; i < Drops.Length; i++)
@@ -268,14 +277,14 @@ internal static class OpeningAnimation
                         g.DrawLines(line, new[] { new PointF(4.7f * sign, -4), new PointF(8.7f * sign, 0),
                                                   new PointF(4.7f * sign, 4) });
                     break;
-                case 1: // データベース
-                    for (int y = 4; y >= -6; y -= 5)
-                    {
-                        g.FillRectangle(fill, -8, y, 16, 3);
-                        g.FillEllipse(fill, -8, y, 16, 6);
-                        g.FillEllipse(Brushes.White, -8.5f, y - 3, 17, 7);
-                    }
-                    g.FillEllipse(fill, -8, -9, 16, 5.5f);
+                case DatabaseMark:
+                    // サイドバーの database（fontawesome.py）と同じ24単位の輪郭を中心原点で描く。
+                    line.Width = 2;
+                    g.DrawEllipse(line, -9, -10, 18, 6);
+                    g.DrawLine(line, -9, -7, -9, 7);
+                    g.DrawLine(line, 9, -7, 9, 7);
+                    g.DrawArc(line, -9, -3, 18, 6, 0, 180);
+                    g.DrawArc(line, -9, 4, 18, 6, 0, 180);
                     break;
                 case 2: // 検索
                     g.DrawEllipse(line, -8.5f, -8.5f, 12.5f, 12.5f);
