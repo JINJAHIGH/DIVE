@@ -1,6 +1,10 @@
-"""タイトルバーを隠したメイン画面の移動とサイズ変更。"""
+"""タイトルバーを隠したメイン画面の形状、移動とサイズ変更。"""
 
-from PySide6.QtCore import QEvent, QObject, Qt
+import ctypes
+from ctypes import wintypes
+
+from PySide6.QtCore import QEvent, QObject, QRectF, Qt
+from PySide6.QtGui import QPainterPath, QRegion
 from PySide6.QtWidgets import QApplication, QWidget
 
 from .widgets import ページ見出し
@@ -11,6 +15,7 @@ class ウィンドウ枠(QObject):
         super().__init__(画面)
         self.画面 = 画面
         self.開始点 = None
+        self.角丸マスク = False
         self.辺 = {}
         左, 右, 上, 下 = Qt.LeftEdge, Qt.RightEdge, Qt.TopEdge, Qt.BottomEdge
         # WM_NCLBUTTONDOWN に渡す HTLEFT ～ HTBOTTOMRIGHT と Qt の辺の対応。
@@ -26,9 +31,33 @@ class ウィンドウ枠(QObject):
         self.配置()
         QApplication.instance().installEventFilter(self)
 
+    def 単独起動の外枠を設定(self):
+        # ランチャー経由では外枠はFlatWindowが持つ。本体の直接起動時だけQtの窓に適用する。
+        if self.画面.ホスト or QApplication.platformName() != "windows":
+            return
+        hwnd = int(self.画面.winId())
+        設定 = ctypes.windll.dwmapi.DwmSetWindowAttribute
+        設定.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+        # DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND / DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE
+        for 属性, 値 in ((33, 2), (34, 0xFFFFFFFE)):
+            if 設定(hwnd, 属性, ctypes.byref(wintypes.DWORD(値)), 4) < 0:
+                self.角丸マスク = True
+                self.形状を更新()
+                break
+
+    def 形状を更新(self):
+        if self.画面.isMaximized():
+            self.画面.clearMask()
+        else:
+            輪郭 = QPainterPath()
+            輪郭.addRoundedRect(QRectF(self.画面.rect()), 8, 8)
+            self.画面.setMask(QRegion(輪郭.toFillPolygon().toPolygon()))
+
     def 配置(self):
         幅, 高さ = self.画面.width(), self.画面.height()
         最大 = self.画面.最大化中()
+        if self.角丸マスク:
+            self.形状を更新()
         for 部品, (_, 方向) in self.辺.items():
             部品.setVisible(not 最大)
             if 最大:
@@ -55,7 +84,9 @@ class ウィンドウ枠(QObject):
     def eventFilter(self, 部品, イベント):
         種別 = イベント.type()
         画面 = self.画面
-        if (種別 == QEvent.Type.Show and 画面.ホスト and isinstance(部品, QWidget)
+        if 種別 == QEvent.Type.Show and 部品 is 画面:
+            self.単独起動の外枠を設定()
+        elif (種別 == QEvent.Type.Show and 画面.ホスト and isinstance(部品, QWidget)
                 and 部品.isWindow() and 部品.parentWidget() and 部品.parentWidget().window() is 画面
                 and 部品.windowType() in (Qt.Window, Qt.Dialog, Qt.Tool) and 部品.windowHandle()):
             # 埋め込んだ子窓はダイアログの所有者になれないので、外枠を指定する。

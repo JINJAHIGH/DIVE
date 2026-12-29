@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 
 // タスクバーに出すトップレベルウィンドウは、バージョンに依存しない配布用EXEが持つ。
-internal sealed class HostWindow : Form
+internal sealed class HostWindow : FlatWindow
 {
     [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr window);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
@@ -26,9 +26,6 @@ internal sealed class HostWindow : Form
 
     HostWindow(Icon icon, Color background)
     {
-        AutoScaleMode = AutoScaleMode.None;
-        FormBorderStyle = FormBorderStyle.None;
-        StartPosition = FormStartPosition.Manual;
         Text = "VBA2SRC.exe";
         Icon = icon;
         BackColor = background;

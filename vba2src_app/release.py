@@ -146,7 +146,7 @@ def ランチャーをビルド(リリース先=None):
             "/win32icon:app.ico", "/resource:app.ico", "/resource:release.txt",
             "/reference:System.Windows.Forms.dll,System.Drawing.dll,System.Web.Extensions.dll",
             ルート / "launcher/Program.cs", ルート / "launcher/HostWindow.cs",
-            ルート / "launcher/OpeningAnimation.cs", "Version.cs",
+            ルート / "launcher/OpeningAnimation.cs", ルート / "launcher/FlatWindow.cs", "Version.cs",
         ], cwd=作業, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
         if 結果.returncode:
             詳細 = (結果.stdout + 結果.stderr).decode("utf-8", errors="replace")

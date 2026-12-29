@@ -358,7 +358,7 @@ internal static class OpeningAnimation
         }
     }
 
-    internal sealed class AnimationWindow : Form
+    internal sealed class AnimationWindow : FlatWindow
     {
         readonly Timer timer = new Timer { Interval = 15 };
         readonly Stopwatch clock = new Stopwatch();
@@ -376,9 +376,6 @@ internal static class OpeningAnimation
             this.finished = finished;
             this.handles = handles;
             Text = finished == null ? "VBA2SRC | Animation Preview" : "VBA2SRC | 起動中";
-            AutoScaleMode = AutoScaleMode.None;
-            FormBorderStyle = FormBorderStyle.None;
-            StartPosition = FormStartPosition.Manual;
             BackColor = background;
 
             if (host == null) Place(this);
