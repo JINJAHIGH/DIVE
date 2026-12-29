@@ -52,10 +52,13 @@ class アイコンラベル(QLabel):
 
 
 class 丸アイコンボタン(QPushButton):
-    def __init__(self, アイコン, 名前, 処理, *, 白背景=False, アイコンサイズ=16, ボタンサイズ=32, 説明=""):
+    def __init__(self, アイコン, 名前, 処理, *, 白背景=False, アイコンサイズ=16, ボタンサイズ=32, 説明="",
+                 ホバー背景=True, ホバー色=None):
         super().__init__()
         self.白背景 = 白背景
         self.アイコンサイズ = アイコンサイズ
+        self.ホバー背景 = ホバー背景
+        self.ホバー色 = ホバー色
         self.交換 = None
         self.表示を設定(アイコン, 名前, 説明=説明)
         self.setFixedSize(ボタンサイズ, ボタンサイズ)
@@ -85,18 +88,22 @@ class 丸アイコンボタン(QPushButton):
         色 = QColor("#202128") if self.白背景 else 配色.color(QPalette.ColorRole.ButtonText)
         if not self.isEnabled():
             色.setAlpha(100)
-        if self.isEnabled():
-            if self.白背景:
-                if self.isDown():
-                    背景 = QColor("#d5d7dc")
-                elif self.underMouse():
-                    背景 = QColor("#e7e8ec")
-                elif self.hasFocus():
-                    色 = 配色.color(QPalette.ColorRole.Accent)
-            elif self.underMouse() or self.hasFocus() or self.isDown():
-                背景 = 配色.color(QPalette.ColorRole.Highlight)
-                if self.isDown():
-                    背景 = 背景.darker(110)
+        elif not self.ホバー背景:
+            if self.hasFocus() and self.window().testAttribute(Qt.WidgetAttribute.WA_KeyboardFocusChange):
+                色 = 配色.color(QPalette.ColorRole.Accent)
+        elif self.白背景:
+            if self.isDown():
+                背景 = QColor("#d5d7dc")
+            elif self.underMouse():
+                背景 = QColor("#e7e8ec")
+            elif self.hasFocus():
+                色 = 配色.color(QPalette.ColorRole.Accent)
+        elif self.underMouse() or self.hasFocus() or self.isDown():
+            背景 = 配色.color(QPalette.ColorRole.Highlight)
+            if self.isDown():
+                背景 = 背景.darker(110)
+        if self.ホバー色 and self.isEnabled() and self.underMouse():
+            色 = QColor(self.ホバー色)
         筆 = QPainter(self)
         筆.setRenderHint(QPainter.RenderHint.Antialiasing)
         筆.setPen(Qt.PenStyle.NoPen)

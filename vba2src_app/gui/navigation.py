@@ -43,13 +43,16 @@ class 画面履歴(QObject):
             ("maximize", "window-maximize", "最大化"),
             ("close", "xmark", "閉じる"),
         ):
-            button = 丸アイコンボタン(icon, title, lambda checked=False, a=action: window.ウィンドウ操作(a))
+            button = 丸アイコンボタン(
+                icon, title, lambda checked=False, a=action: window.ウィンドウ操作(a),
+                ホバー背景=action == "maximize", ホバー色="#e33641" if action == "close" else None,
+            )
             # 抽出処理中にページが無効になっても、ウィンドウ操作は残す。
             button.setParent(self.pages.parentWidget())
             self.ウィンドウボタン[action] = button
         self.ウィンドウ操作を更新()
         self.通知一覧 = 通知一覧(self.pages, window.画面通知.履歴)
-        self.通知ボタン = 丸アイコンボタン("bell", "通知履歴", self.通知一覧.切替, アイコンサイズ=18)
+        self.通知ボタン = 丸アイコンボタン("bell", "通知履歴", self.通知一覧.切替, アイコンサイズ=18, ホバー背景=False)
         self.通知ボタン.setParent(self.pages)
         self.記録()
         QApplication.instance().installEventFilter(self)
