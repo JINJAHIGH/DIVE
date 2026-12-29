@@ -34,7 +34,7 @@ class 画面履歴(QObject):
         self.buttons = []
         self.watched = set()
         for step, icon, title in ((-1, "chevron-left", "戻る"), (1, "chevron-right", "進む")):
-            button = 丸アイコンボタン(icon, title, lambda checked=False, n=step: self.移動(n))
+            button = 丸アイコンボタン(icon, title, lambda checked=False, n=step: self.移動(n), ホバー背景=False)
             button.setParent(self.pages)
             self.buttons.append(button)
         self.ウィンドウボタン = {}
