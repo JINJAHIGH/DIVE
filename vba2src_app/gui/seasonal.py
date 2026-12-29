@@ -283,7 +283,7 @@ class 季節エフェクト(QObject):
                 sidebar = self.範囲(widget)
                 サイド端 = max(サイド端, sidebar.right() + 1)
                 遮蔽 |= QRegion(QRect(0, 0, サイド端, self.ホスト.height()))
-            if name == "executionConfirmation" or widget.__class__.__name__ == "ThemeReveal":
+            if name in ("executionConfirmation", "settingsOverlay") or widget.__class__.__name__ == "ThemeReveal":
                 self.前面演出 = True
             rect = self.範囲(widget)
             if rect.isEmpty():

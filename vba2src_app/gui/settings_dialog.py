@@ -9,13 +9,14 @@ from PySide6.QtGui import QColor, QFont, QFontInfo
 from PySide6.QtWidgets import (
     QColorDialog,
     QComboBox,
-    QDialog,
     QFileDialog,
     QFontComboBox,
     QFormLayout,
+    QFrame,
+    QHBoxLayout,
     QLineEdit,
+    QSizePolicy,
     QSpinBox,
-    QVBoxLayout,
 )
 
 from .. import __version__
@@ -30,48 +31,89 @@ from ..preferences import (
     既定名,
     設定を保存,
 )
-from .animated_widgets import タブウィジェット, チェックボックス, トグル
+from .animated_widgets import チェックボックス, トグル
 from .color_picker import 色を表示, 色候補
 from .icon_button import アイコンラベル
 from .log_view import ログ画面
 from .password_settings import 候補設定
+from .settings_panel import 設定パネル
 from .startup import 自動起動の登録を書き込む, 自動起動の登録を読む
 from .style import コード書体, 標準画面書体
 from .toast import 画面通知
-from .widgets import ツールロゴ, パス入力値, パス欄, パネル, ヘルプボタン, ボタン, ラベル, 実行キー, 横並び
+from .widgets import (
+    ツールロゴ,
+    パス入力値,
+    パス欄,
+    パネル,
+    ヘルプボタン,
+    ボタン,
+    ラベル,
+    実行キー,
+    横並び,
+)
 
 
-class 設定画面(QDialog):
+def 設定グループ(配置, 見出し):
+    配置.addWidget(ラベル(見出し, "section"))
+    枠, 内容 = パネル(余白=16, 種類="card")
+    内容.setSpacing(12)
+    配置.addWidget(枠)
+    return 内容
+
+
+def 起動スイッチ(見出し, 説明, 印, 色):
+    部品 = トグル("", 右寄せ=True)
+    部品.setAccessibleName(見出し)
+    部品.setAccessibleDescription(説明)
+    部品.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+    行 = QHBoxLayout(部品)
+    行.setContentsMargins(0, 0, 54, 0)
+    行.setSpacing(12)
+    台, 中 = パネル(余白=7, 種類="settingsIcon")
+    台.setFixedSize(32, 32)
+    台.setStyleSheet(f"QFrame#settingsIcon {{ background: {色}; border-radius: 9px; }} QLabel {{ color: white; }}")
+    中.addWidget(アイコンラベル(印))
+    文, 欄 = パネル(余白=0)
+    欄.setSpacing(5)
+    欄.addWidget(ラベル(見出し, "section"))
+    補足 = ラベル(説明, "hint")
+    補足.setWordWrap(True)
+    欄.addWidget(補足)
+    for 子 in (台, 文):
+        子.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        行.addWidget(子)
+    return 部品
+
+
+class 設定画面(設定パネル):
     def __init__(self, 親, 設定, 確定):
         super().__init__(親)
-        self.setWindowTitle("VBA2SRC | 設定")
-        self.resize(720, 590)
         self.確定 = 確定
         self.保存済み = 設定
-        配置 = QVBoxLayout(self)
-        タブ = self.タブ = タブウィジェット()
-        配置.addWidget(タブ, 1)
-        from .widgets import スクロール欄
+        配置 = self.操作
+        タブ = self.タブ
+
+        def ページ(名前, 印):
+            部品, 欄 = パネル()
+            欄.setContentsMargins(30, 16, 30, 20)
+            self.ページを追加(名前, 印, 部品)
+            return 欄
 
         def 区切り(layout, title):
             label = ラベル(title, "section")
             label.setStyleSheet("border-bottom:1px solid palette(mid); padding:6px 0 4px;")
             layout.addWidget(label)
 
-        基本, 内容 = パネル(余白=18)
-        タブ.addTab(スクロール欄(基本), "基本")
-        外観, 外観欄 = パネル(余白=18)
-        タブ.addTab(スクロール欄(外観), "外観")
         from .sql_settings import SQL設定欄
+
+        内容 = ページ("基本", "gear")
+        外観配置 = ページ("外観", "window-split")
         self.SQL = SQL設定欄()
-        self.SQLページ = スクロール欄(self.SQL)
-        タブ.addTab(self.SQLページ, "SQL")
-        解析, 解析内容 = パネル(余白=18)
-        タブ.addTab(スクロール欄(解析), "出力")
-        history, panel = パネル(余白=20)
-        タブ.addTab(スクロール欄(history), "履歴")
-        panel.setSpacing(16)
-        区切り(panel, "履歴の保存")
+        self.SQL.layout().setContentsMargins(30, 16, 30, 20)
+        self.SQLページ = self.ページを追加("SQL", "database", self.SQL, 区切り=True)
+        解析内容 = ページ("出力", "folder")
+        履歴欄 = ページ("履歴", "clock")
+        panel = 設定グループ(履歴欄, "履歴の保存")
         self.履歴を保存 = トグル("履歴機能を有効にする")
         panel.addWidget(self.履歴を保存)
         self.履歴日数 = QSpinBox()
@@ -85,18 +127,21 @@ class 設定画面(QDialog):
             field.setMinimumWidth(110)
             field.setAccessibleName(title)
             横並び(panel, ラベル(title), field, None)
-        区切り(panel, "履歴の管理")
+        履歴欄.addSpacing(10)
+        panel = 設定グループ(履歴欄, "履歴の管理")
         info = ラベル("履歴には入力パス・検索語・SQLの接続名やオブジェクト名が含まれます。保存をオフにしても既存の履歴は残ります。"
                    "保存期間や件数を減らすと、保存時に上限を超えた履歴が削除されます。", "muted")
         info.setWordWrap(True)
         panel.addWidget(info)
         横並び(panel, ボタン("すべての履歴を消去", self.clear_history), None)
-        panel.addStretch()
+        履歴欄.addStretch()
         self.保護設定 = 候補設定(設定.VBA候補)
-        タブ.addTab(self.保護設定, "定型パスワード")
+        self.保護設定.layout().setContentsMargins(30, 16, 30, 20)
+        self.ページを追加("定型パスワード", "lock", self.保護設定)
         self.ログ = None
-        self.log_page, self.log_layout = パネル(余白=0)
-        タブ.addTab(self.log_page, "ログ")
+        ログ枠, self.log_layout = パネル()
+        self.log_layout.setContentsMargins(16, 16, 16, 20)
+        self.log_page = self.ページを追加("ログ", "file-lines", ログ枠, 区切り=True)
         タブ.currentChanged.connect(self.load_log)
 
         def help_row(widget, description):
@@ -141,38 +186,45 @@ class 設定画面(QDialog):
         区切り(解析内容, "出力後の動作")
         self.open_html = チェックボックス("HTML出力完了後にファイルを開く")
         self.open_folder = チェックボックス("全ファイル出力完了後にフォルダを開く")
-        横並び(解析内容, self.open_html, ヘルプボタン(self.open_html.text(), "出力したHTMLを既定のブラウザーで開きます。"),
-             self.open_folder, ヘルプボタン(self.open_folder.text(), "全ファイル出力の完了時に保存先を開きます。"), None)
+        help_row(self.open_html, "出力したHTMLを既定のブラウザーで開きます。")
+        help_row(self.open_folder, "全ファイル出力の完了時に保存先を開きます。")
         区切り(解析内容, "Officeファイルの解析")
         self.シートを含む = チェックボックス("Excelシートの内容を取得する")
         help_row(self.シートを含む, "対応するExcelファイルからセルの値、数式、保護設定などを取得します。")
         self.VBA保存差分を無視 = チェックボックス("ビルド毎に変わるVBA項目を無視する")
         help_row(self.VBA保存差分を無視, "VBAの保存やビルドで変化する項目を比較対象から除きます。")
         解析内容.addStretch()
-        区切り(外観欄, "画面と配色")
+        外観欄 = 設定グループ(外観配置, "画面と配色")
         self.pin = トグル("サイドバーの展開を固定する")
         外観欄.addWidget(self.pin)
+        配色欄 = QFormLayout()
+        配色欄.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        配色欄.setVerticalSpacing(12)
+        外観欄.addLayout(配色欄)
         self.外観 = QComboBox()
         self.外観.setAccessibleName("テーマ")
         self.外観.setMinimumWidth(190)
         for key, name in テーマ一覧.items():
             self.外観.addItem(name, key)
-        横並び(外観欄, ラベル("テーマ"), self.外観, None)
+        配色欄.addRow("テーマ", self.外観)
         self.季節テーマ = QComboBox()
         self.季節テーマ.setAccessibleName("季節テーマ")
         self.季節テーマ.setMinimumWidth(190)
         for key, name in 季節テーマ一覧.items():
             self.季節テーマ.addItem(name, key)
-        横並び(外観欄, ラベル("季節テーマ"), self.季節テーマ, None)
+        配色欄.addRow("季節テーマ", self.季節テーマ)
         self.色ボタン = 色候補((("ブルー", "#0065ce"), ("バイオレット", "#7952dc"), ("ピンク", "#d33d91"),
                             ("レッド", "#ce3747"), ("オレンジ", "#e07819"), ("グリーン", "#16824d"),
                             ("ティール", "#00858c")), self.色を選ぶ)
         self.カスタム = ボタン("カスタム…", self.色を指定)
         self.色コード = ラベル("")
-        横並び(外観欄, ラベル("アクセントカラー"), *self.色ボタン.values(), self.カスタム, self.色コード, None)
+        選択, 色欄 = パネル(余白=0)
+        横並び(色欄, *self.色ボタン.values(), self.カスタム, self.色コード, None).setSpacing(6)
+        配色欄.addRow("アクセントカラー", 選択)
         self.アニメーション = トグル("アニメーションを有効にする")
         外観欄.addWidget(self.アニメーション)
-        区切り(外観欄, "フォントとサイズ")
+        外観配置.addSpacing(10)
+        外観欄 = 設定グループ(外観配置, "フォントとサイズ")
         self.書体欄 = []
         for 名前, 最小, 最大 in (("画面", 9, 14), ("コード", 8, 24)):
             書体 = QFontComboBox()
@@ -182,54 +234,66 @@ class 設定画面(QDialog):
             サイズ.setSuffix(" pt")
             横並び(外観欄, ラベル(名前), 書体, サイズ, None)
             self.書体欄.append((書体, サイズ))
-        区切り(外観欄, "比較時に「差分のみ表示」をオンにする対象")
+        外観配置.addSpacing(10)
+        外観欄 = 設定グループ(外観配置, "比較時に「差分のみ表示」をオンにする対象")
         self.表のみ = チェックボックス("表データ（シート・JSON・CSV など）")
         self.コードのみ = チェックボックス("コード（VBA・SQL など）")
         横並び(外観欄, self.表のみ, self.コードのみ, None)
-        外観欄.addStretch()
-        区切り(内容, "起動とアップデート")
-        self.自動更新確認 = トグル("アップデートの自動確認")
-        内容.addWidget(self.自動更新確認)
-        内容.addWidget(ラベル("バックグランドで定期的にアップデートを確認します。", "hint"))
+        外観配置.addStretch()
+        起動欄 = 設定グループ(内容, "起動とアップデート")
+        self.自動更新確認 = 起動スイッチ("アップデートの自動確認", "バックグラウンドで定期的にアップデートを確認します。",
+                                        "arrows-rotate", "#237bef")
+        起動欄.addWidget(self.自動更新確認)
         self.自動起動 = None
         if os.name == "nt":
-            self.自動起動 = トグル("PC立ち上げ時に起動")
-            self.自動起動.setToolTip("現在のユーザーがWindowsにサインインするとVBA2SRCを起動します。")
-            内容.addWidget(self.自動起動)
+            線 = QFrame()
+            線.setObjectName("settingsRule")
+            線.setFixedHeight(1)
+            起動欄.addWidget(線)
+            self.自動起動 = 起動スイッチ("PC立ち上げ時に起動", "Windowsへのサインイン時にVBA2SRCを起動します。",
+                                     "power", "#159769")
+            起動欄.addWidget(self.自動起動)
             try:
                 self.自動起動.setChecked(自動起動の登録を読む())
             except OSError:
                 self.自動起動.setEnabled(False)
                 self.自動起動.setToolTip("Windowsの自動起動設定を読み込めません。")
             self.original_startup = self.自動起動.isChecked()
-        区切り(内容, "個人設定の引き継ぎ")
-        横並び(内容, ボタン("インポート", self.import_settings), ボタン("エクスポート", self.export_settings), None)
-        self.include_passwords = チェックボックス("個人設定の定型パスワード（平文）を含める")
+        内容.addSpacing(12)
+        引継欄 = 設定グループ(内容, "個人設定の引き継ぎ")
+        横並び(引継欄, ボタン("インポート", self.import_settings), ボタン("エクスポート", self.export_settings), None)
+        引継欄.addWidget(ラベル("インポートした内容は「保存」で反映されます。", "hint"))
+        内容.addSpacing(12)
+        出力欄 = 設定グループ(内容, "エクスポートに含める項目")
+        self.include_passwords = チェックボックス("定型パスワード（平文）")
         self.include_passwords.setChecked(True)
         self.include_passwords.setToolTip("含める場合、パスワードは平文で保存されます。")
-        内容.addWidget(self.include_passwords)
+        出力欄.addWidget(self.include_passwords)
         self.pending_history = None
-        self.include_history = チェックボックス("実行履歴を含める（パス・検索語・SQLの実行条件を含む）")
-        内容.addWidget(self.include_history)
-        内容.addWidget(ラベル("インポートした内容は「保存」で反映されます。", "hint"))
+        self.include_history = チェックボックス("実行履歴（パス・検索語・SQLの実行条件）")
+        出力欄.addWidget(self.include_history)
         内容.addStretch()
 
         self.案内 = ラベル("", "muted")
         self.案内.setWordWrap(True)
-        配置.addWidget(self.案内)
+        self.案内.setMaximumHeight(64)
         初期化ボタン = ボタン("既定値", self.初期化)
         初期化ボタン.setObjectName("resetDefaults")
         for 欄 in (self.保存先, *self.names.values(), self.履歴日数, self.履歴件数,
                   self.SQL.名前, self.SQL.住所, self.SQL.利用者, self.SQL.秘密, self.SQL.候補, self.SQL.ロール候補):
             実行キー(欄, self.保存)
-        横並び(配置, 初期化ボタン, None,
-             ボタン("キャンセル", self.reject), ボタン("保存", self.保存, 強調=True))
+        保存 = ボタン("保存", self.保存, 強調=True)
+        保存.setMinimumWidth(90)
+        行 = 横並び(配置, 初期化ボタン, self.案内, ボタン("キャンセル", self.reject), 保存)
+        行.setStretch(1, 1)
+        行.setSpacing(12)
         タブ.currentChanged.connect(lambda i: 初期化ボタン.setVisible(0 <= i < 6))
         self.設定を表示(設定)
         self.外観.currentIndexChanged.connect(lambda: self.即時反映(外観=self.外観.currentData()))
         self.季節テーマ.currentIndexChanged.connect(lambda: self.即時反映(季節テーマ=self.季節テーマ.currentData()))
         self.pin.toggled.connect(lambda 固定: self.即時反映(サイドバー固定=固定))
-        self.通知 = 画面通知(self, self.ログを選ぶ, 履歴=親.画面通知.履歴, 分類="設定")
+        self.通知 = 画面通知(self.カード, self.ログを選ぶ, ステータスバー=配置.parentWidget(),
+                         履歴=親.画面通知.履歴, 分類="設定")
         self.情報通知 = self.通知
         情報, 情報欄 = パネル(余白=26)
         情報欄.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -254,7 +318,8 @@ class 設定画面(QDialog):
         情報欄.addWidget(self.更新欄)
         self.更新欄.hide()
         親.更新.手動結果.connect(self.確認結果を表示)
-        タブ.addTab(情報, "情報")
+        self.ページを追加("情報", "info", 情報)
+        self.一覧.addStretch()
 
     def 確認結果を表示(self, 印, 文, 版):
         self.新版 = 版
@@ -272,6 +337,7 @@ class 設定画面(QDialog):
         if self.タブ.widget(index) is self.log_page and self.ログ is None:
             parent = self.parent()
             self.ログ = ログ画面(parent.実行ログ, 別窓を開く=parent.ログを開く)
+            self.ログ.layout().setContentsMargins(0, 0, 0, 0)
             self.log_layout.addWidget(self.ログ)
 
     def ログを選ぶ(self):

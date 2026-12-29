@@ -8,7 +8,6 @@ from pathlib import Path
 from threading import Event, Thread
 
 from PySide6.QtCore import QObject, QTimer, Signal
-from PySide6.QtWidgets import QApplication
 
 from ..paths import 日本時間
 from ..preferences import 設定を保存
@@ -151,15 +150,15 @@ class 更新確認(QObject):
             self.通知先().表示(f"設定を保存できませんでした。{error}", "ERROR")
             return
         self.画面.設定を反映(設定, 通知=False)
-        dialog = QApplication.activeModalWidget()
-        if hasattr(dialog, "自動更新確認"):
+        dialog = self.画面.設定パネル
+        if dialog:
             dialog.自動更新確認.setChecked(False)
             dialog.保存済み = 設定
         self.通知済み = None
 
     def 通知先(self):
-        設定 = QApplication.activeModalWidget()
-        return getattr(設定, "情報通知", self.画面.画面通知)
+        設定 = self.画面.設定パネル
+        return 設定.情報通知 if 設定 else self.画面.画面通知
 
     def 再起動する(self, 版):
         self.画面.更新先 = 版.パス

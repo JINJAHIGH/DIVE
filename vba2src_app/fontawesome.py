@@ -10,7 +10,19 @@ def paths():
     return json.loads((Path(__file__).parent / "assets/fontawesome/icons.json").read_bytes())
 
 
+設定アイコン = {
+    "power": "M12 3V12 M6.5 5.8a9 9 0 1 0 11 0",
+    "clock": "M21.5 12a9.5 9.5 0 1 1-19 0a9.5 9.5 0 1 1 19 0 M12 6.5V12l4 2.5",
+    "lock": "M7 10V7a5 5 0 0 1 10 0v3 M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2Z M12 14v3",
+    "info": "M21.5 12a9.5 9.5 0 1 1-19 0a9.5 9.5 0 1 1 19 0 M12 7.5v.2 M11 11h1v6m-1.5 0h3",
+}
+
+
 def svg(name, color="currentColor"):
+    if name in 設定アイコン:
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{color}" '
+                f'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
+                f'<path d="{設定アイコン[name]}"/></svg>')
     if name == "bell":
         return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{color}" '
                 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'

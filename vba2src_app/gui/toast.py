@@ -217,9 +217,17 @@ class 通知カード(QFrame):
 
     def 表示する(self):
         self.show()
-        self.raise_()
+        self.重なりを更新()
         self.再生(0.0, 1.0)
         self.寿命を再開()
+
+    def 重なりを更新(self):
+        覆い = self.一覧.覆い
+        self.setEnabled(覆い is None)
+        if 覆い:
+            self.stackUnder(覆い)
+        else:
+            self.raise_()
 
     def 閉じる(self):
         if not self.退場中:
@@ -271,11 +279,17 @@ class 画面通知(QObject):
         self.画面 = 画面
         self.ログへ = ログへ
         self.ステータスバー = ステータスバー
+        self.覆い = None
         self.カード = []
         self.分類 = 分類
         self.履歴 = 履歴 if 履歴 is not None else 通知履歴(self)
         self.履歴.消去.connect(self.すべて消す)
         画面.installEventFilter(self)
+
+    def 覆いを設定(self, 覆い):
+        self.覆い = 覆い
+        for カード in self.カード:
+            カード.重なりを更新()
 
     def 表示(self, 本文, 水準, *, 操作=None, 秒=None, 分類=None, 全文=False):
         if 水準 not in ("ERROR", "WARNING", "UPDATE"):
@@ -329,7 +343,7 @@ class 画面通知(QObject):
         if イベント.type() in (QEvent.Type.Resize, QEvent.Type.Show):
             self.配置する()
             for カード in self.カード:
-                カード.raise_()
+                カード.重なりを更新()
                 if イベント.type() == QEvent.Type.Show:
                     カード.寿命を再開()
         elif イベント.type() == QEvent.Type.Hide:

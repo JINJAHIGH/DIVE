@@ -99,7 +99,7 @@ class ログ画面(QWidget):
         self.すべて = チェックボックス("すべて")
         self.すべて.setChecked(True)
         self.分類 = {名前: チェックボックス(名前) for 名前 in ログ分類}
-        横並び(配置, self.すべて, *self.分類.values(), None)
+        横並び(配置, self.すべて, *self.分類.values(), None).setSpacing(3)
         for チェック in self.分類.values():
             チェック.setChecked(True)
             チェック.toggled.connect(self.全件を更新)

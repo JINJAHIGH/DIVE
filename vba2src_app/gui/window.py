@@ -106,6 +106,7 @@ class メイン画面(QMainWindow):
         ナビ.addStretch()
         本体.区切り()
         self.設定ボタン = 本体.追加("設定", "gear", self.設定を開く)
+        self.設定パネル = None
         ナビ.addWidget(本体.外観)
         本体.追加("使い方・CLI", "circle-question", self.使い方を開く)
         ナビ.addWidget(本体.バージョン)
@@ -170,7 +171,7 @@ class メイン画面(QMainWindow):
     def 次のページを準備(self):
         if not self.isVisible():
             return
-        if not (self.処理中 or self.isMinimized() or QApplication.activeModalWidget()):
+        if not (self.処理中 or self.isMinimized() or self.設定パネル or QApplication.activeModalWidget()):
             番号 = next((番号 for 番号, 画面 in enumerate(self.一括, 1) if 画面 is None), 3)
             self.ページを準備(番号)
         self.ページ準備を予約()
@@ -615,6 +616,8 @@ class メイン画面(QMainWindow):
 
     def open_page(self, index):
         self.ウィンドウを表示()
+        if self.設定パネル:
+            return
         self.画面を切り替える(index)
         tabs = self.抽出タブ if index == 0 else self.一括[0].タブ
         tabs.setCurrentIndex(0)
@@ -651,6 +654,8 @@ class メイン画面(QMainWindow):
 
     def resizeEvent(self, イベント):
         super().resizeEvent(イベント)
+        if getattr(self, "設定パネル", None):
+            self.設定パネル.setGeometry(self.rect())
         if hasattr(self, "枠"):
             self.枠.配置()
             self.画面履歴.ウィンドウ操作を更新()
@@ -711,6 +716,13 @@ class メイン画面(QMainWindow):
             QApplication.instance().quit()
 
     def closeEvent(self, イベント):
+        if self.設定パネル and not self.終了予約:
+            # 確認中の Alt+F4 は確認だけを閉じ、設定の編集中の値を残す。
+            確認 = self.findChild(QWidget, "executionConfirmation", Qt.FindChildOption.FindDirectChildrenOnly)
+            if 確認 is None or not 確認.isVisible():
+                self.設定パネル.reject()
+            イベント.ignore()
+            return
         if self.SQL比較 and self.SQL比較.処理中:
             self.SQL比較.終了時 = self.close
             self.SQL比較.中止する()
@@ -745,14 +757,23 @@ class メイン画面(QMainWindow):
     def 設定を開く(self, *, ログ=False):
         from .settings_dialog import 設定画面
 
+        if self.設定パネル:
+            if ログ:
+                self.設定パネル.ログを選ぶ()
+            return
         _, 問題 = preferences.設定を診断()
         if not ログ and (self.設定の問題 or 問題) and not self.設定の復旧を案内():
             return
-        ダイアログ = 設定画面(self, self.設定, self.設定を反映)
+        ダイアログ = self.設定パネル = 設定画面(self, self.設定, self.設定を反映)
+        ダイアログ.finished.connect(self.設定を閉じた)
         if ログ:
             ダイアログ.ログを選ぶ()
-        ダイアログ.exec()
-        ダイアログ.deleteLater()
+        ダイアログ.show()
+        self.枠.配置()
+
+    def 設定を閉じた(self):
+        self.設定パネル.deleteLater()
+        self.設定パネル = None
 
     def save_pin(self, pinned):
         if pinned == self.設定.サイドバー固定:

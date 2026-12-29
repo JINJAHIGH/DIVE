@@ -94,8 +94,9 @@ class チェックボックス(QCheckBox):
 class トグル(QCheckBox):
     """ラベルとスイッチの両方をクリックできる二状態の設定。"""
 
-    def __init__(self, 名前):
+    def __init__(self, 名前, *, 右寄せ=False):
         super().__init__(名前)
+        self.右寄せ = 右寄せ
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.動き = QVariantAnimation(self, duration=225)
         self.動き.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -130,7 +131,7 @@ class トグル(QCheckBox):
                 筆.setOpacity(0.5)
             筆.setPen(配色.color(QPalette.ColorRole.WindowText))
             筆.drawText(self.rect().adjusted(50, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, self.text())
-            筆.translate(4, (self.height() - 20) / 2)
+            筆.translate(self.width() - 42 if self.右寄せ else 4, (self.height() - 20) / 2)
             筆.scale(.76, .76)
             枠 = QRectF(0, 0, 50, 26)
             if self.hasFocus():

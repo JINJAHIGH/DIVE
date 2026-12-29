@@ -129,6 +129,20 @@ def 外観を適用(設定):
     アプリ.setStyleSheet(f"""
         QWidget#sidebar {{ background: {サイド}; border-right: 1px solid {枠}; }}
         QFrame#sidebarLine {{ background: {枠}; margin: 0 9px; }}
+        QFrame#settingsCard {{ background: {背景}; border-radius: 20px; }}
+        QFrame#settingsSide {{ background: qlineargradient(x1:0, y1:0, x2:0.5, y2:1, stop:0 {背景}, stop:1 {サイド});
+                               border-right: 1px solid {枠}; border-top-left-radius: 20px; border-bottom-left-radius: 20px; }}
+        QFrame#settingsActions {{ border-top: 1px solid {枠}; }}
+        QLabel#settingsTitle {{ font-size: {設定.画面サイズ + 5}pt; font-weight: 700; }}
+        QPushButton#settingsItem {{ text-align: left; background: transparent; color: {文字};
+                                    min-height: 36px; max-height: 36px; padding: 0 4px 0 38px;
+                                    border: 1px solid transparent; border-radius: 9px; }}
+        QPushButton#settingsItem:hover {{ background: {選択}; }}
+        QPushButton#settingsItem:focus {{ border-color: {強調}; }}
+        QPushButton#settingsItem:checked {{ background: {強調}; color: {'#14171d' if ダーク else 'white'};
+                                            font-weight: 700; }}
+        QPushButton#settingsClose {{ alternate-background-color: {サイド}; color: {補助}; }}
+        QFrame#settingsRule {{ background: {枠}; }}
         QPushButton#sidebarToggle {{ background: transparent; border: 1px solid {枠}; border-radius: 10px; padding: 0; }}
         QPushButton#sidebarToggle:hover {{ background: {選択}; border-color: {選択枠}; }}
         QLabel#brand {{ font-size: 13pt; font-weight: 700; }}
