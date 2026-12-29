@@ -57,17 +57,20 @@ from .widgets import (
 
 
 class メイン画面(QMainWindow):
+    def 初期サイズを設定(self):
+        # 高DPIのモニターでは、OSが返す論理座標で作業領域に収まる初期サイズを選ぶ。
+        作業領域 = self.screen().availableGeometry()
+        幅, 高さ = 作業領域.width() - 32, 作業領域.height() - 48
+        self.setMinimumSize(min(760, 幅), min(530, 高さ))
+        self.resize(min(1190, 幅), min(770, 高さ))
+
     def __init__(self):
         super().__init__()
         self.設定, self.設定の問題 = preferences.設定を診断()
         外観を適用(self.設定)
         QApplication.styleHints().colorSchemeChanged.connect(self.端末配色変更, Qt.ConnectionType.QueuedConnection)
         self.setWindowTitle(f"VBA2SRC  |  {__version__}")
-        # 高DPIのモニターでは、OSが返す論理座標で作業領域に収まる初期サイズを選ぶ。
-        作業領域 = self.screen().availableGeometry()
-        幅, 高さ = 作業領域.width() - 32, 作業領域.height() - 48
-        self.setMinimumSize(min(760, 幅), min(530, 高さ))
-        self.resize(min(1190, 幅), min(770, 高さ))
+        self.初期サイズを設定()
 
         self.ページ = QStackedWidget()
         本体 = サイドバー(self.ページ, self.外観を切り替える)

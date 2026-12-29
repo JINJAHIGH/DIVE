@@ -1,263 +1,446 @@
-// 水面の描画はCodexの実装を移植・変更。出典と変更内容はVBA2SRC.NOTICE.txtを参照。
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
-using System.Drawing.Text;
+using System.IO;
+using System.IO.MemoryMappedFiles;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 internal static class OpeningAnimation
 {
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern int GetSystemMetricsForDpi(int index, uint dpi);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int attribute,
+        out NativeRect bounds, int size);
+    [StructLayout(LayoutKind.Sequential)]
+    struct NativeRect { public int Left, Top, Right, Bottom; }
 
-    // 書類のピクセルと折り返し（+）の配置。
-    static readonly string[] Logo = {
-        "   ######       ",
-        "  ####### +     ",
-        "  ####### ++    ",
-        "  ####### +++   ",
-        "  ####### ++++  ",
-        "  #######       ",
-        "  ############  ",
-        "  ############  ",
-        "  #### ## ####  ",
-        "  ###  ##  ###  ",
-        "  ##  ####  ##  ",
-        "  ###  ##  ###  ",
-        "  #### ## ####  ",
-        "  ############  ",
-        "  ############  ",
-        "  ############  ",
-        "  ############  ",
-        "   ##########   "
-    };
-
-    // 背景だけを320×144画素で計算する。文字とロゴは表示解像度で別途描く。
-    const int OceanWidth = 320, OceanHeight = 144;
-    static float Sin(float x) { return (float)Math.Sin(x); }
-    static float Cos(float x) { return (float)Math.Cos(x); }
-    static float Exp(float x) { return (float)Math.Exp(x); }
-    static float Clamp(float x) { return Math.Max(0f, Math.Min(1f, x)); }
-    // 色成分は0～255に収め、明るい部分がオーバーフローで暗転するのを防ぐ。
-    static byte Channel(float x) { return (byte)Math.Max(0f, Math.Min(255f, x)); }
-    static float Random(ref uint seed)
+    internal static Color Background(out bool animate)
     {
-        // 同じ初期値から粒子を配置し、時刻を進めても位置関係が飛ばないようにする。
-        seed = unchecked(seed * 1664525u + 1013904223u);
-        return (float)seed / (float)uint.MaxValue;
-    }
-    // 粒子の中心ほど濃く、輪郭ほど薄くなる円形の光を重ねる。
-    static void Glow(byte[] pixels, float x, float y, float radius, float alpha)
-    {
-        for (int row = (int)Math.Floor(y - radius); row <= (int)(y + radius); row++)
-            for (int col = (int)Math.Floor(x - radius); col <= (int)(x + radius); col++)
-            {
-                float dx = col - x, dy = row - y;
-                float d = (dx * dx + dy * dy) / (radius * radius);
-                if (d >= 1 || col < 0 || row < 0 || col >= OceanWidth || row >= OceanHeight) continue;
-                float opacity = alpha * ((1 - d) * (1 - d));
-                int p = (row * OceanWidth + col) * 3;
-                pixels[p] = Channel(pixels[p] + (156 - pixels[p]) * opacity);
-                pixels[p + 1] = Channel(pixels[p + 1] + (207 - pixels[p + 1]) * opacity);
-                pixels[p + 2] = Channel(pixels[p + 2] + (203 - pixels[p + 2]) * opacity);
-            }
-    }
-
-    static void FillOcean(byte[] pixels, double seconds)
-    {
-        float t = (float)seconds;
-        // 深さによる減衰と複数の波を組み合わせ、各画素の明るさを決める。
-        for (int row = 0; row < OceanHeight; row++)
+        animate = true;
+        try
         {
-            float y = row, ambient = Exp(-y / 81f);
-            for (int col = 0; col < OceanWidth; col++)
+            string path = Path.Combine(Path.GetTempPath(), "VBA2SRC", "settings.json");
+            if (!File.Exists(path)) return Color.White;
+            var settings = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(path));
+            object value;
+            if (settings != null)
             {
-                float x = col, u = (x - 188f) / (73f + 1.14f * y);
-                float beam = Math.Max(Cos(21f * u + .47f * t + Sin(8f * u - t * .3f)), 0f);
-                beam = (beam * beam) * (beam * beam) * beam;
-                float wave = Sin(x * .09f + y * .68f + t * .77f
-                           + 1.4f * Sin(x * .046f - y * .2f - t * .35f));
-                float glow = Exp(-u * u * .9f);
-                float light = ambient * (.44f + .56f * glow + beam * .44f
-                            + Math.Max(wave, 0f) * Exp(-y / 12f));
-                int p = (row * OceanWidth + col) * 3;
-                pixels[p] = Channel(3f + 44f * light);
-                pixels[p + 1] = Channel(13f + 113f * light);
-                pixels[p + 2] = Channel(26f + 93f * light + ambient * 13f);
-            }
-        }
-        // 奥行きごとに速さ・半径・濃さを変えた138個の粒子を流す。
-        uint seed = 61317;
-        for (int i = 0; i < 138; i++)
-        {
-            float depth = Random(ref seed);
-            float x = (Random(ref seed) * 320f + t * (1f + depth * 5f)) % 320f;
-            float y = (Random(ref seed) * 144f + t * depth * 2f) % 144f;
-            Glow(pixels, x, y, .7f + depth, .18f + .5f * depth);
-        }
-        // 左側を暗くして起動案内を読みやすくする。570成分は190画素分。
-        for (int row = 0; row < OceanHeight; row++)
-            for (int i = 0; i < 570; i++)
-            {
-                int p = row * OceanWidth * 3 + i;
-                pixels[p] = Channel(pixels[p] * (.2f + .8f * Clamp((i - 240f) / 330f)));
-            }
-    }
-
-    internal sealed class Renderer : IDisposable
-    {
-        readonly byte[] pixels = new byte[OceanWidth * OceanHeight * 3];
-        readonly byte[] bitmapPixels = new byte[OceanWidth * OceanHeight * 4];
-        readonly Bitmap ocean = new Bitmap(OceanWidth, OceanHeight, PixelFormat.Format32bppPArgb);
-        readonly Font titleFont = new Font("Segoe UI", 54, FontStyle.Bold, GraphicsUnit.Pixel);
-        readonly Font messageFont = new Font("Yu Gothic UI", 19, FontStyle.Regular, GraphicsUnit.Pixel);
-        readonly Font hintFont = new Font("Yu Gothic UI", 14, FontStyle.Regular, GraphicsUnit.Pixel);
-        readonly SolidBrush titleBrush = new SolidBrush(Color.FromArgb(255, 241, 212));
-        readonly SolidBrush textBrush = new SolidBrush(Color.FromArgb(143, 217, 213));
-        readonly SolidBrush hintBrush = new SolidBrush(Color.FromArgb(159, 187, 194));
-        readonly StringFormat textFormat = new StringFormat(StringFormat.GenericTypographic);
-
-        public void Draw(Graphics graphics, Size size, double seconds)
-        {
-            if (size.Width <= 0 || size.Height <= 0) return;
-            FillOcean(pixels, seconds);
-            for (int p = 0, q = 0; p < pixels.Length; p += 3, q += 4)
-            {
-                bitmapPixels[q] = pixels[p + 2]; bitmapPixels[q + 1] = pixels[p + 1];
-                bitmapPixels[q + 2] = pixels[p]; bitmapPixels[q + 3] = 255;
-            }
-            BitmapData data = ocean.LockBits(new Rectangle(0, 0, OceanWidth, OceanHeight),
-                ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
-            try
-            {
-                for (int row = 0; row < OceanHeight; row++)
-                    Marshal.Copy(bitmapPixels, row * OceanWidth * 4,
-                        IntPtr.Add(data.Scan0, row * data.Stride), OceanWidth * 4);
-            }
-            finally { ocean.UnlockBits(data); }
-
-            GraphicsState state = graphics.Save();
-            try
-            {
-                graphics.Clear(Color.FromArgb(3, 10, 24));
-                // 任意の表示サイズでも縦横比を保ち、文字やロゴを引き伸ばさない。
-                float scale = Math.Min(size.Width / 800f, size.Height / 480f);
-                graphics.TranslateTransform((size.Width - 800 * scale) / 2, (size.Height - 480 * scale) / 2);
-                graphics.ScaleTransform(scale, scale);
-                graphics.InterpolationMode = InterpolationMode.HighQualityBilinear;
-                graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                using (ImageAttributes edges = new ImageAttributes())
+                if (settings.TryGetValue("アニメーション", out value) && value is bool) animate = (bool)value;
+                if (settings.TryGetValue("外観", out value))
                 {
-                    edges.SetWrapMode(WrapMode.TileFlipXY);
-                    graphics.DrawImage(ocean, new Rectangle(0, 0, 800, 480), 0, 0,
-                        OceanWidth, OceanHeight, GraphicsUnit.Pixel, edges);
+                    if (Equals(value, "dark")) return Color.Black;
+                    if (Equals(value, "auto") && Equals(Registry.GetValue(
+                        @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                        "AppsUseLightTheme", 1), 0)) return Color.Black;
                 }
-                DrawLogo(graphics, (float)seconds);
-                graphics.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                graphics.DrawString("VBA2SRC", titleFont, titleBrush, 68, 179, textFormat);
-                graphics.DrawString("起動しています", messageFont, textBrush, 72, 260, textFormat);
-                graphics.DrawString("クリックまたは Esc でスキップ", hintFont, hintBrush, 28, 435, textFormat);
             }
-            finally { graphics.Restore(state); }
+        }
+        catch (Exception error) { Debug.WriteLine(error); } // 設定の復旧案内は本体で行う。
+        return Color.White;
+    }
+
+    static float Unit(double x) { return (float)Math.Max(0, Math.Min(1, x)); }
+    static float Ease(double x)
+    {
+        float u = Unit(x);
+        return u * u * (3 - 2 * u);
+    }
+
+    // アニメーションの時刻は常に起動からの秒数。遅いフレームでもコマを溜めない。
+    internal sealed class Motion
+    {
+        const double Intro = .56, Hold = .36, Flow = .72, Step = Hold + Flow;
+        readonly Ink ink = new Ink();
+        double landing = double.PositiveInfinity;
+        double readyTime = double.PositiveInfinity;
+        int returnStep = int.MaxValue;
+
+        public void Ready(double now)
+        {
+            if (!double.IsInfinity(landing)) return;
+            // 雫が離れた瞬間なら行き先だけ変更できる。合流中なら次の分離を待つ。
+            int step = Math.Max(0, (int)Math.Floor((now - Intro + Flow / 2) / Step));
+            double start = Intro + step * Step;
+            if (step % 4 == 0 && now <= start + Hold)
+                landing = Math.Max(now, start + .08);
+            else
+            {
+                returnStep = step + 1;
+                readyTime = now;
+                landing = now + (start + Step - now) / 1.35 + .09;
+            }
         }
 
-        static void DrawLogo(Graphics g, float t)
+        public float Travel(double now) { return Ease((now - landing) / .52); }
+
+        public void Draw(Graphics g, float center, float size, double now)
         {
-            // 下方の光が集まって書類になり、待機が長ければほどけて再び集まる。
-            uint seed = 42;
-            float bob = 5f * Sin(t * 2.1f);
-            float phase = t % 6f;
-            float gather = Math.Min(phase, 6f - phase);
-            using (var light = new SolidBrush(Color.Empty))
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            // 書類が跳ねて着地してから、無地の内側に最初の記号を出す。
+            float u = Unit(now / .38) - 1;
+            float pop = 1 + u * u * (2.65f * u + 1.65f);
+            if (pop <= .001f) return;
+            g.TranslateTransform(center, center + size * (1 - pop) * .20f);
+            g.ScaleTransform(size * pop / 64, size * pop / 64);
+            g.TranslateTransform(-32, -32);
+            DrawFile(g);
+            float reveal = Ease((now - .28) / (Intro - .28));
+            if (reveal <= 0) return;
+            g.TranslateTransform(32, 37.3f);
+            if (now >= landing) { DrawMark(g, 0); return; }
+            double elapsed = Math.Max(0, now - Intro) + .35 * Math.Max(0, now - readyTime);
+            int step = (int)(elapsed / Step);
+            float flow = Unit((elapsed - step * Step - Hold) / Flow);
+            int from = step % 4, to = step + 1 >= returnStep ? 0 : (step + 1) % 4;
+            if (step >= returnStep) { DrawMark(g, 0); return; }
+            if (reveal < 1)
             {
-                for (int row = 0; row < Logo.Length; row++)
-                    for (int col = 0; col < Logo[row].Length; col++)
+                g.ScaleTransform(reveal, reveal);
+                ink.Draw(g, 0, .5f + .5f * reveal);
+            }
+            else if (flow == 0) DrawMark(g, from);
+            else ink.Draw(g, flow < .5f ? from : to, flow);
+        }
+    }
+
+    // 記号のインクを粒子に分け、近い粒子の密度を足し合わせて一つの輪郭にする。
+    // 液滴どうしが近づくと細い首ができ、離れると自然にちぎれる。
+    sealed class Ink
+    {
+        const int Pixels = 112, Scale = 4;
+        static readonly PointF[] Drops = {
+            new PointF(-7.8f, -5), new PointF(6.1f, -6.3f), new PointF(.4f, .6f),
+            new PointF(-6.2f, 6.5f), new PointF(8.5f, 5.1f)
+        };
+        static readonly float[] Radius = { 4.3f, 3.6f, 4.9f, 3.3f, 3.9f };
+        readonly List<PointF>[][] shapes = new List<PointF>[4][];
+        readonly float[] density = new float[Pixels * Pixels];
+        readonly int[] pixels = new int[Pixels * Pixels];
+
+        static List<PointF>[] Sample(int index)
+        {
+            var groups = new List<PointF>[Drops.Length];
+            for (int i = 0; i < groups.Length; i++) groups[i] = new List<PointF>();
+            using (var mask = new Bitmap(48, 48))
+            {
+                using (var g = Graphics.FromImage(mask))
+                {
+                    g.Clear(Color.White);
+                    g.TranslateTransform(24, 24);
+                    g.ScaleTransform(2, 2);
+                    DrawMark(g, index);
+                }
+                for (int y = 0; y < 48; y++)
+                    for (int x = 0; x < 48; x++)
                     {
-                        char cell = Logo[row][col];
-                        if (cell == ' ') continue;
-                        float delay = .023f * (Logo.Length - row) + Random(ref seed) * .26f;
-                        float progress = Clamp((gather + .17f - delay) / .64f);
-                        float drift = (Random(ref seed) - .5f) * 220f;
-                        float depth = 52f + 114f * Random(ref seed);
-                        float ease = progress * progress * (3 - 2 * progress);
-                        float x = 514 + 10 * col + (1 - ease) * drift;
-                        float y = 148 + 10 * row + (1 - ease) * depth + bob;
-                        float size = 2 + 8 * ease;
-                        float shine = Clamp(1 - Math.Abs((phase - 1.35f) * 34 - (col + row)) / 4);
-                        var color = cell == '+' ? Color.FromArgb(255, 180, 92)
-                            : Color.FromArgb((int)(247 + 8 * shine), (int)(238 + 17 * shine), (int)(211 + 44 * shine));
-                        light.Color = Color.FromArgb((int)(50 + 205 * ease), color);
-                        g.FillRectangle(light, x, y, size, size);
+                        if (mask.GetPixel(x, y).R > 128) continue;
+                        var point = new PointF((x - 24) / 2f, (y - 24) / 2f);
+                        float best = float.MaxValue;
+                        int group = 0;
+                        for (int i = 0; i < Drops.Length; i++)
+                        {
+                            float dx = point.X - Drops[i].X, dy = point.Y - Drops[i].Y;
+                            float d = dx * dx + dy * dy;
+                            if (d < best) { best = d; group = i; }
+                        }
+                        groups[group].Add(point);
                     }
             }
+            return groups;
         }
 
-        public void Dispose()
+        void Deposit(float x, float y, float radius, float weight)
         {
-            ocean.Dispose(); titleFont.Dispose(); messageFont.Dispose(); hintFont.Dispose();
-            titleBrush.Dispose(); textBrush.Dispose(); hintBrush.Dispose(); textFormat.Dispose();
+            float inv = 1 / (radius * radius);
+            int right = Math.Min(Pixels - 1, (int)(x + radius));
+            int bottom = Math.Min(Pixels - 1, (int)(y + radius));
+            for (int row = Math.Max(0, (int)(y - radius)); row <= bottom; row++)
+            {
+                float band = 1 - (row - y) * (row - y) * inv;
+                for (int col = Math.Max(0, (int)(x - radius)); col <= right; col++)
+                {
+                    float k = band - (col - x) * (col - x) * inv;
+                    if (k > 0) density[row * Pixels + col] += weight * k * k * k;
+                }
+            }
+        }
+
+        public void Draw(Graphics g, int index, float phase)
+        {
+            var groups = shapes[index] ?? (shapes[index] = Sample(index));
+            Array.Clear(density, 0, density.Length);
+            for (int i = 0; i < Drops.Length; i++)
+            {
+                // 時差をつけてほどけ、少し浮き上がったあと重力に沿って落ちて合流する。
+                float t = Ease((Math.Min(phase, 1 - phase) - .016 * (i % 3)) / .43);
+                float drift = (phase - .5f) * 2;
+                float spread = 1 - .32f * (1 - t);
+                float x = Drops[i].X * spread + drift * (i % 2 == 0 ? 3 : -3);
+                float y = Drops[i].Y * spread + 4 * drift + 2 * drift * drift;
+                float radius = 1.25f + (Radius[i] - 1.25f) * t;
+                var points = groups[i];
+                // 完全に分離した時点で液滴の位置と大きさを全記号で揃える。
+                if (t >= 1 || points.Count == 0)
+                {
+                    Deposit(56 + x * Scale, 56 + y * Scale, radius * Scale, 4 * t);
+                    continue;
+                }
+                float mass = 1 / ((1 - t) * 3.14159f * radius * radius + t * points.Count / 4);
+                foreach (PointF p in points)
+                    Deposit(56 + (p.X + (x - p.X) * t) * Scale,
+                        56 + (p.Y + (y - p.Y) * t) * Scale, radius * Scale, mass);
+            }
+            int rgb = Blue.ToArgb() & 0xffffff;
+            for (int j = 0; j < pixels.Length; j++)
+            {
+                int alpha = (int)(255 * Ease((density[j] - .34) / .32));
+                pixels[j] = (alpha << 24) | rgb;
+            }
+            using (var image = new Bitmap(Pixels, Pixels, PixelFormat.Format32bppArgb))
+            {
+                var data = image.LockBits(new Rectangle(0, 0, Pixels, Pixels), ImageLockMode.WriteOnly, image.PixelFormat);
+                try { Marshal.Copy(pixels, 0, data.Scan0, pixels.Length); }
+                finally { image.UnlockBits(data); }
+                g.DrawImage(image, -14, -14, 28, 28);
+            }
+        }
+    }
+
+    // app.ico と同じ64単位の座標で輪郭と記号を別々に描き、拡大時も線を滑らかにする。
+    static readonly Color Blue = Color.FromArgb(9, 101, 199);
+    static void DrawFile(Graphics g)
+    {
+        using (var blue = new SolidBrush(Blue))
+        using (var tile = new GraphicsPath())
+        using (var file = new GraphicsPath())
+        {
+            tile.AddArc(0, 0, 24, 24, 180, 90);
+            tile.AddArc(40, 0, 24, 24, 270, 90);
+            tile.AddArc(40, 40, 24, 24, 0, 90);
+            tile.AddArc(0, 40, 24, 24, 90, 90);
+            tile.CloseFigure();
+            g.FillPath(blue, tile);
+            file.AddLine(21.3f, 10.7f, 34.7f, 10.7f);
+            file.AddLine(34.7f, 10.7f, 34.7f, 21.3f);
+            file.AddArc(34.7f, 18.6f, 5.4f, 5.4f, 180, -90);
+            file.AddLine(37.4f, 24, 48, 24);
+            file.AddArc(37.4f, 42.7f, 10.6f, 10.6f, 0, 90);
+            file.AddArc(16, 42.7f, 10.6f, 10.6f, 90, 90);
+            file.AddArc(16, 10.7f, 10.6f, 10.6f, 180, 90);
+            file.CloseFigure();
+            file.AddPolygon(new[] { new PointF(37.3f, 10.7f), new PointF(48, 21.3f), new PointF(37.3f, 21.3f) });
+            g.FillPath(Brushes.White, file);
+        }
+    }
+
+    static void DrawMark(Graphics g, int index)
+    {
+        using (var fill = new SolidBrush(Blue))
+        using (var line = new Pen(Blue, 3.3f) {
+            StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+        {
+            switch (index)
+            {
+                case 0: // コード
+                    line.Width = 4;
+                    foreach (int sign in new int[] { -1, 1 })
+                        g.DrawLines(line, new[] { new PointF(4.7f * sign, -4), new PointF(8.7f * sign, 0),
+                                                  new PointF(4.7f * sign, 4) });
+                    break;
+                case 1: // データベース
+                    for (int y = 4; y >= -6; y -= 5)
+                    {
+                        g.FillRectangle(fill, -8, y, 16, 3);
+                        g.FillEllipse(fill, -8, y, 16, 6);
+                        g.FillEllipse(Brushes.White, -8.5f, y - 3, 17, 7);
+                    }
+                    g.FillEllipse(fill, -8, -9, 16, 5.5f);
+                    break;
+                case 2: // 検索
+                    g.DrawEllipse(line, -8.5f, -8.5f, 12.5f, 12.5f);
+                    line.Width = 4;
+                    g.DrawLine(line, 2.6f, 2.6f, 8, 8);
+                    break;
+                case 3: // Gitの分岐
+                    line.Width = 2.8f;
+                    g.DrawLine(line, -5, -6, -5, 6);
+                    g.DrawBezier(line, -5, 5, -5, -1, 6, 3, 6, -6);
+                    foreach (Point node in new[] { new Point(-5, -6), new Point(6, -6), new Point(-5, 6) })
+                    {
+                        g.FillEllipse(fill, node.X - 3.6f, node.Y - 3.6f, 7.2f, 7.2f);
+                        g.FillEllipse(Brushes.White, node.X - 1.3f, node.Y - 1.3f, 2.6f, 2.6f);
+                    }
+                    break;
+            }
+        }
+    }
+
+    // 背景の不透明度とは独立した小さなレイヤー。クリックは背後の演出画面に渡す。
+    sealed class LogoWindow : Form
+    {
+        [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr dest,
+            ref Point position, ref Size size, IntPtr src, ref Point origin, int key, ref int blend, int flags);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+        [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+        [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+
+        readonly Bitmap image;
+        public LogoWindow(int side)
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            image = new Bitmap(side, side, PixelFormat.Format32bppPArgb);
+        }
+        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams p = base.CreateParams;
+                p.ExStyle |= 0x80000 | 0x20 | 0x08000000; // WS_EX_LAYERED | TRANSPARENT | NOACTIVATE
+                return p;
+            }
+        }
+
+        public void Render(Motion motion, double now, PointF center, float side)
+        {
+            using (Graphics g = Graphics.FromImage(image))
+            {
+                g.Clear(Color.Transparent);
+                motion.Draw(g, image.Width / 2f, side, now);
+            }
+            Point dest = Point.Round(new PointF(center.X - image.Width / 2f, center.Y - image.Height / 2f));
+            Point origin = Point.Empty;
+            Size size = image.Size;
+            int blend = 0x01ff0000; // BLENDFUNCTION: AC_SRC_OVER, opacity 255, AC_SRC_ALPHA
+            IntPtr dc = CreateCompatibleDC(IntPtr.Zero);
+            IntPtr bitmap = image.GetHbitmap(Color.FromArgb(0));
+            IntPtr old = SelectObject(dc, bitmap);
+            try
+            {
+                if (!UpdateLayeredWindow(Handle, IntPtr.Zero, ref dest, ref size, dc, ref origin, 0, ref blend, 2))
+                    throw new InvalidOperationException("起動アイコンを描画できません。");
+            }
+            finally
+            {
+                SelectObject(dc, old);
+                DeleteObject(bitmap);
+                DeleteDC(dc);
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) image.Dispose();
+            base.Dispose(disposing);
         }
     }
 
     sealed class AnimationWindow : Form
     {
-        readonly Renderer renderer = new Renderer();
         readonly Timer timer = new Timer { Interval = 15 };
         readonly Stopwatch clock = new Stopwatch();
-        int requestedFrame = -1;
+        readonly Motion motion = new Motion();
+        readonly LogoWindow logo;
+        readonly float side;
+        readonly Func<bool> finished;
+        readonly MemoryMappedViewAccessor handles;
+        PointF target;
+        int small;
 
-        public AnimationWindow(Func<bool> finished)
+        public AnimationWindow(Func<bool> finished, MemoryMappedViewAccessor handles, Color background)
         {
+            this.finished = finished;
+            this.handles = handles;
             Text = finished == null ? "VBA2SRC | Animation Preview" : "VBA2SRC | 起動中";
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
-            BackColor = Color.FromArgb(3, 10, 24);
-            DoubleBuffered = ResizeRedraw = true;
+            BackColor = background;
 
+            // 本体の初期寸法（1190×770とタイトルバー）を作業領域に収める。
             Rectangle screen = Screen.FromPoint(Cursor.Position).WorkingArea;
             Location = new Point(screen.Left + screen.Width / 2, screen.Top + screen.Height / 2);
             float dpi = GetDpiForWindow(Handle) / 96f;
-            float scale = Math.Min(dpi, Math.Min((screen.Width - 40) / 800f, (screen.Height - 40) / 480f));
-            ClientSize = new Size(Math.Max(1, (int)(800 * scale)), Math.Max(1, (int)(480 * scale)));
-            Location = new Point(screen.Left + (screen.Width - Width) / 2, screen.Top + (screen.Height - Height) / 2);
-
-            // 30fpsを目標とし、古いフレームは蓄積しない。
-            timer.Tick += delegate {
-                if (finished != null && finished()) { Close(); return; }
-                int frame = (int)(clock.Elapsed.TotalSeconds * 30);
-                if (frame != requestedFrame) { requestedFrame = frame; Invalidate(); }
+            int width = Math.Min((int)(1192 * dpi), screen.Width - (int)(28 * dpi));
+            int height = Math.Min((int)(804 * dpi), screen.Height - (int)(12 * dpi));
+            Bounds = new Rectangle(screen.Left + (screen.Width - width) / 2,
+                screen.Top + (screen.Height - height) / 2, width, height);
+            side = Math.Min(144 * dpi, Math.Min(width, height) * .23f);
+            logo = new LogoWindow((int)Math.Ceiling(side * 1.3));
+            timer.Tick += Tick;
+            Shown += delegate {
+                if (handles != null) handles.Write(0, Handle.ToInt64());
+                logo.Render(motion, 0, new PointF(Left + Width / 2f, Top + Height / 2f), side);
+                clock.Start();
+                logo.Show(this);
+                timer.Start();
             };
-            Shown += delegate { clock.Start(); timer.Start(); };
             Click += delegate { Close(); };
             KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); };
         }
 
-        protected override void OnPaintBackground(PaintEventArgs e) { }
-        protected override void OnPaint(PaintEventArgs e)
+        bool FindTarget()
         {
-            renderer.Draw(e.Graphics, ClientSize, clock.Elapsed.TotalSeconds);
+            // 旧本体や既存インスタンスへの転送では移動先がないのでそのまま閉じる。
+            IntPtr main = handles == null ? IntPtr.Zero : new IntPtr(handles.ReadInt64(8));
+            NativeRect frame;
+            const int ExtendedFrameBounds = 9;
+            if (main == IntPtr.Zero || DwmGetWindowAttribute(main, ExtendedFrameBounds, out frame, 16) != 0)
+                return false;
+            uint dpi = GetDpiForWindow(main);
+            small = GetSystemMetricsForDpi(49, dpi); // SM_CXSMICON
+            if (small < 1) return false;
+            target = new PointF(frame.Left + small, frame.Top + small);
+            return true;
+        }
+
+        void Tick(object sender, EventArgs args)
+        {
+            double now = clock.Elapsed.TotalSeconds;
+            if (small == 0 && finished != null && finished())
+            {
+                if (!FindTarget()) { Close(); return; }
+                motion.Ready(now);
+            }
+            float t = motion.Travel(now);
+            float x = Left + Width / 2f, y = Top + Height / 2f;
+            // 弧を描きながら左上へ。書類は最後まで不透明に保ち、下の画面だけを見せる。
+            var center = new PointF(x + (target.X - x) * t,
+                y + (target.Y - y) * t - Height * .24f * t * (1 - t));
+            logo.Render(motion, now, center, side + (small - side) * t);
+            if (t > 0) Opacity = 1 - .999 * Ease(t / .96);
+            if (t >= 1) Close();
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { timer.Dispose(); renderer.Dispose(); }
+            if (disposing) { timer.Dispose(); if (logo != null) logo.Dispose(); }
             base.Dispose(disposing);
         }
     }
 
-    internal static void Play(Func<bool> finished)
+    internal static void Play(Func<bool> finished, MemoryMappedViewAccessor handles = null)
     {
+        if (finished != null && finished()) return;
+        bool animate;
+        Color background = Background(out animate);
+        if (!animate && finished != null) return;
         SetProcessDpiAwarenessContext(new IntPtr(-4));
         Application.EnableVisualStyles();
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
         using (var icon = new Icon(stream))
-        using (var window = new AnimationWindow(finished))
+        using (var window = new AnimationWindow(finished, handles, background))
         {
             window.Icon = icon;
             if (finished == null || !finished()) Application.Run(window);

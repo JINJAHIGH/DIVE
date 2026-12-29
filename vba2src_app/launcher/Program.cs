@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.MemoryMappedFiles;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -53,8 +54,10 @@ internal static class Program
             var launch = Task.Run(() => StartApp(update, name));
             try
             {
-                OpeningAnimation.Play(() => ready.WaitOne(0) ||
-                    (launch.IsCompleted && (launch.IsFaulted || launch.Result.HasExited)));
+                using (var shared = MemoryMappedFile.CreateNew(name + "-Window", 16))
+                using (var handles = shared.CreateViewAccessor())
+                    OpeningAnimation.Play(() => ready.WaitOne(0) ||
+                        (launch.IsCompleted && (launch.IsFaulted || launch.Result.HasExited)), handles);
             }
             catch (Exception error)
             {
@@ -92,7 +95,7 @@ internal static class Program
             WorkingDirectory = Path.GetDirectoryName(path),
             UseShellExecute = false
         };
-        // 手動で共有したランチャーも、再起動やスタートアップ登録で同じ場所を使う。
+        // 再起動やスタートアップ登録で同じ場所を使う。
         start.EnvironmentVariables["VBA2SRC_LAUNCHER_PATH"] = Application.ExecutablePath;
         if (eventName != null) start.EnvironmentVariables["VBA2SRC_READY_EVENT"] = eventName;
         return Process.Start(start);

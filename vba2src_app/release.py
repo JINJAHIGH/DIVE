@@ -144,7 +144,7 @@ def ランチャーをビルド(リリース先=None):
             コンパイラ, "/nologo", "/target:winexe", "/platform:x64", "/optimize+",
             "/codepage:65001", "/utf8output", f"/out:{ランチャー名}",
             "/win32icon:app.ico", "/resource:app.ico", "/resource:release.txt",
-            "/reference:System.Windows.Forms.dll,System.Drawing.dll",
+            "/reference:System.Windows.Forms.dll,System.Drawing.dll,System.Web.Extensions.dll",
             ルート / "launcher/Program.cs", ルート / "launcher/OpeningAnimation.cs", "Version.cs",
         ], cwd=作業, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
         if 結果.returncode:

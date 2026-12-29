@@ -47,7 +47,7 @@ foreach ($launcherCandidate in $launcherCandidates) {
         if ($info.FileDescription -eq 'VBA2SRC Launcher' -and
             $info.ProductVersion -match '\A[0-9]+\.[0-9]+\.[0-9]+\z') {
             Write-Output ('Launcher build: {0}' -f $info.ProductVersion)
-            Write-Output 'Renderer: double-buffered Windows Forms window.'
+            Write-Output 'Renderer: Windows Forms.'
         } else {
             Write-Output 'Launcher build: unknown (missing or unexpected version information).'
         }
