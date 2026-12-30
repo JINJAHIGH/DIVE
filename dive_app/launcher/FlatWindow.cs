@@ -10,6 +10,7 @@ internal abstract class FlatWindow : Form
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll")] protected static extern bool PostMessage(IntPtr window, int message, IntPtr w, IntPtr l);
 
     const int DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWA_BORDER_COLOR = 34;
     const int DWMWCP_ROUND = 2, DWMWA_COLOR_NONE = -2;

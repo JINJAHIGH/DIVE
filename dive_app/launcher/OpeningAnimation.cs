@@ -434,6 +434,9 @@ internal static class OpeningAnimation
 
     internal sealed class AnimationWindow : FlatWindow
     {
+        [DllImport("user32.dll")] static extern int GetMessagePos();
+        const int WM_NCLBUTTONDOWN = 0x00A1, HTCAPTION = 2;
+
         readonly Timer timer = new Timer { Interval = 15 };
         readonly Stopwatch clock = new Stopwatch();
         readonly Motion motion;
@@ -442,6 +445,7 @@ internal static class OpeningAnimation
         readonly Func<bool> finished;
         readonly MemoryMappedViewAccessor handles;
         readonly bool once;
+        Rectangle clickArea;
         PointF target;
         int small;
 
@@ -474,7 +478,28 @@ internal static class OpeningAnimation
                 timer.Start();
             };
             KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); };
-            if (once) MouseDown += delegate { Close(); };
+            MouseDown += delegate(object sender, MouseEventArgs e) {
+                if (e.Button != MouseButtons.Left)
+                {
+                    if (once) Close();
+                    return;
+                }
+                Size size = SystemInformation.DragSize;
+                clickArea = new Rectangle(e.X - size.Width / 2, e.Y - size.Height / 2, size.Width, size.Height);
+            };
+            MouseCaptureChanged += delegate { clickArea = Rectangle.Empty; };
+            MouseMove += DragWindow;
+            if (once) MouseUp += delegate(object sender, MouseEventArgs e) {
+                if (e.Button == MouseButtons.Left && clickArea.Contains(e.Location)) Close();
+            };
+        }
+
+        void DragWindow(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left || clickArea.IsEmpty || clickArea.Contains(e.Location)) return;
+            // 演出が途中で終わっても移動を続けられるよう、本体の外枠にドラッグを渡す。
+            Capture = false;
+            PostMessage((Owner ?? this).Handle, WM_NCLBUTTONDOWN, new IntPtr(HTCAPTION), new IntPtr(GetMessagePos()));
         }
 
         bool FindTarget()
@@ -483,7 +508,7 @@ internal static class OpeningAnimation
             if (handles == null) return false;
             small = handles.ReadInt32(24);
             if (small < 1) return false;
-            target = new PointF(Left + handles.ReadInt32(16), Top + handles.ReadInt32(20));
+            target = new PointF(handles.ReadInt32(16), handles.ReadInt32(20));
             return true;
         }
 
@@ -496,10 +521,10 @@ internal static class OpeningAnimation
                 motion.Ready(now, handles.ReadInt32(28), once);
             }
             float t = motion.Travel(now);
-            float x = Left + Width / 2f, y = Top + Height / 2f;
+            float x = Width / 2f, y = Height / 2f;
             // 弧を描きながら左上へ。三層のロゴは最後まで不透明に保ち、下の画面だけを見せる。
-            var center = new PointF(x + (target.X - x) * t,
-                y + (target.Y - y) * t - Height * .24f * t * (1 - t));
+            var center = new PointF(Left + x + (target.X - x) * t,
+                Top + y + (target.Y - y) * t - Height * .24f * t * (1 - t));
             logo.Render(motion, now, center, side + (small - side) * t);
             if (t > 0) Opacity = 1 - .999 * Ease(t / .96);
             if (t >= 1) Close();

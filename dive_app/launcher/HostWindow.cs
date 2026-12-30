@@ -15,7 +15,6 @@ internal sealed class HostWindow : FlatWindow
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr window);
-    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, int message, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after,
         int x, int y, int width, int height, int flags);
 
@@ -63,11 +62,13 @@ internal sealed class HostWindow : FlatWindow
             return;
         }
         if (m.Msg == WM_NCCALCSIZE) { m.Result = IntPtr.Zero; return; }
-        if (m.Msg == 0x47 && WindowState != FormWindowState.Normal) // WM_WINDOWPOSCHANGED
+        if (m.Msg == 0x47) // WM_WINDOWPOSCHANGED
         {
-            restoring = true;
+            restoring = WindowState != FormWindowState.Normal;
             try { base.WndProc(ref m); }
             finally { restoring = false; }
+            if (splash != null && WindowState != FormWindowState.Minimized)
+                splash.Bounds = Bounds;
             return;
         }
         if (m.Msg == WM_CLOSE)
