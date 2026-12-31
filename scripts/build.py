@@ -3,9 +3,11 @@
 import argparse
 import json
 import os
+import queue
 import re
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from datetime import datetime
@@ -19,16 +21,25 @@ from .build_console import エラー, ビルド画面, 日本時間, 水色, 灰
 本体 = ルート / "dist/DIVE.exe"
 Python = Path(sys.executable)
 
-# PyInstaller の出力に対応した概算。個々のフックやライブラリ名は詳細ログに残す。
+# INFO の開始行を目印にした概算。標準ライブラリのフックは本体の解析より前にも出る。
 作成段階 = [
-    (53, r"Initializing module dependency graph|Analyzing modules for", "依存関係を解析中"),
-    (58, r"Analyzing .*dive.py", "本体を解析中"),
-    (62, r"Processing .*hook", "フックを処理中"),
-    (72, r"Processing module hooks", "モジュールを確認中"),
-    (76, r"Looking for dynamic libraries", "DLL を収集中"),
-    (80, r"Building PYZ", "Python モジュールを圧縮中"),
-    (83, r"Building PKG", "パッケージを作成中"),
-    (86, r"Building EXE|Copying bootloader", "EXE を作成中"),
+    (22, r"PyInstaller: ", "PyInstaller の準備"),
+    (28, r"Analyzing modules for base_library", "標準ライブラリの解析"),
+    (32, r"Analyzing .*dive\.py$", "DIVE 本体の解析"),
+    (36, r"hook-PySide6\.QtNetwork\.py", "QtNetwork の解析"),
+    (42, r"hook-PySide6\.QtCore\.py", "QtCore の解析"),
+    (52, r"hook-PySide6\.QtGui\.py", "QtGui の解析"),
+    (58, r"hook-PySide6\.QtWidgets\.py", "QtWidgets の解析"),
+    (62, r"hook-(?:msoffcrypto|cryptography)\.py", "暗号化・XML 関連の解析"),
+    (65, r"hook-openpyxl\.py", "Excel 関連の解析"),
+    (67, r"hook-PIL\.py", "画像処理の解析"),
+    (69, r"hook-pygments\.py", "コード表示の解析"),
+    (71, r"hook-pyodbc\.py", "SQL 接続の解析"),
+    (72, r"Processing module hooks", "追加フックの処理"),
+    (76, r"Looking for dynamic libraries", "DLL の収集"),
+    (80, r"Building PYZ", "Python モジュールの圧縮"),
+    (83, r"Building PKG", "パッケージの作成"),
+    (86, r"Building EXE|Copying bootloader", "EXE への組み込み"),
 ]
 
 
@@ -45,6 +56,33 @@ def 所要時間(秒):
     return (f"{int(分)}分 " if 分 else "") + f"{秒:.1f}秒"
 
 
+def 出力を読む(ストリーム):
+    """出力のない間も1秒ごとに画面を更新できるよう、読み取りだけを別スレッドにする。"""
+    受信 = queue.SimpleQueue()
+
+    def 読み取り():
+        try:
+            for 行 in ストリーム:
+                受信.put(行)
+        except Exception as 例外:
+            受信.put(例外)
+        finally:
+            受信.put(None)
+
+    threading.Thread(target=読み取り, daemon=True).start()
+    while True:
+        try:
+            行 = 受信.get(timeout=1)
+        except queue.Empty:
+            yield None
+            continue
+        if 行 is None:
+            return
+        if isinstance(行, Exception):
+            raise 行
+        yield 行
+
+
 class ビルダー:
     def __init__(self, 画面, ログ):
         self.画面 = 画面
@@ -56,18 +94,50 @@ class ビルダー:
     def 記録(self, 内容):
         self.ログ.write(f"{datetime.now(日本時間):%Y-%m-%d %H:%M:%S} {内容}\n")
 
-    def 進捗(self, 詳細="", 更新中=False):
-        本文 = self.工程
+    def 進捗(self, 工程, 詳細="", 更新中=False):
+        本文 = 工程
         if 詳細:
             本文 += self.画面.色付き("  ·  ", 灰) + 詳細
         self.画面.行を表示(f"{self.率:3}%", 本文, 更新中=更新中)
 
+    def 作成状況(self, ストリーム, 段階):
+        # 次の段階を検出した時点で前の行を確定する。同じ段階の再出力では計時を戻さない。
+        現在 = ""
+        開始 = time.monotonic()
+        for 行 in 出力を読む(ストリーム):
+            今 = time.monotonic()
+            if 行 is None:
+                経過 = f"経過 {所要時間(今 - 開始)}"
+                self.進捗(現在 or self.工程, 経過, 更新中=True)
+                continue
+            if "INFO: " in 行:
+                for 率, パターン, 名前 in 段階:
+                    if 率 > self.率 and re.search(パターン, 行):
+                        if 現在:
+                            self.段階を記録(現在, 今 - 開始)
+                        self.率 = 率
+                        現在, 開始 = 名前, 今
+                        self.進捗(現在, "処理中", 更新中=True)
+                        break
+            yield 行
+        if 現在:
+            self.段階を記録(現在, time.monotonic() - 開始)
+
+    def 段階を記録(self, 名前, 秒):
+        時間 = 所要時間(秒) if 秒 >= 0.05 else "0.1秒未満"
+        self.記録(f"  {self.率:3}%  {名前}  {時間}")
+        # 段階名の全角文字は2桁で数え、時間を縦に揃える。
+        幅 = sum(1 if 字.isascii() else 2 for 字 in 名前)
+        self.進捗(名前 + " " * (24 - 幅), self.画面.色付き(時間, 灰))
+
     def 実行(self, 工程, 終了率, *引数, 段階=()):
         self.工程 = 工程
-        self.進捗(更新中=True)
+        self.進捗(工程, 更新中=True)
         self.記録(f"  > {工程}")
         self.記録("実行：" + subprocess.list2cmdline(引数))
         最終行 = ""
+        版確認数 = 読込数 = 0
+        開始 = time.monotonic()
         # stdout と stderr を一緒に読み、どちらかのパイプが満杯になるのを防ぐ。
         with subprocess.Popen(
             引数, cwd=ルート, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -75,7 +145,8 @@ class ビルダー:
             env={**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"},
         ) as 子:
             try:
-                for 出力 in 子.stdout:
+                出力一覧 = self.作成状況(子.stdout, 段階) if 段階 else 子.stdout
+                for 出力 in 出力一覧:
                     行 = 表示値(出力.rstrip("\r\n"))
                     self.記録(行)
                     if not 行:
@@ -85,11 +156,10 @@ class ビルダー:
                         self.画面.行を表示("失敗", 行, エラー)
                     elif re.search(r"\b(WARNING|WARN)\b", 行):
                         self.画面.行を表示("警告", 行, 警告)
-                    for 率, パターン, 詳細 in reversed(段階):
-                        if 率 > self.率 and re.search(パターン, 行):
-                            self.率 = 率
-                            self.進捗(詳細, 更新中=True)
-                            break
+                    if 行.startswith("OK ") and "==" in 行:
+                        版確認数 += 1
+                    elif 行.startswith("読込み成功："):
+                        読込数 += 1
                     if 行.startswith(("ランチャー：", "既存のランチャーを使用するため作成をスキップ：")):
                         名前 = "配布用ランチャー" if "publish" in 引数 else "開発用ランチャー"
                         self.成果物[名前] = Path(行.split("：", 1)[1])
@@ -103,11 +173,15 @@ class ビルダー:
             raise RuntimeError(f"{工程}で停止（終了コード {終了コード}）\n{最終行}".rstrip())
         self.率 = 終了率
         詳細 = 最終行 if 最終行.startswith(("Python ", "DIVE ")) else ""
-        if 最終行.startswith("配布済みの "):
+        if 段階:
+            詳細 = "合計 " + 所要時間(time.monotonic() - 開始)
+        elif 版確認数 or 読込数:
+            詳細 = f"版確認 {版確認数}件 / 読込 {読込数}件"
+        elif 最終行.startswith("配布済みの "):
             詳細 = self.画面.色付き("同じ版を上書き", 警告)
         elif 最終行.startswith("既存のランチャー"):
             詳細 = "既存のファイルを使用"
-        self.進捗(詳細)
+        self.進捗(工程, 詳細)
 
     def 依存を確認(self):
         pip = [Python, "-m", "pip", "--disable-pip-version-check", "--no-input", "install"]
@@ -127,7 +201,7 @@ class ビルダー:
             導入対象.append(名前)
         if 導入対象:
             self.実行("承認済みライブラリの導入", 13, *pip, "--no-deps", *導入対象)
-        self.実行("ライブラリの読み込み確認", 15, Python, "scripts/check_dependencies.py")
+        self.実行("ライブラリの検証", 15, Python, "scripts/check_dependencies.py")
         self.実行("依存関係の整合性確認", 20, Python, "-m", "pip", "check")
 
     def ビルド(self, リリース):
