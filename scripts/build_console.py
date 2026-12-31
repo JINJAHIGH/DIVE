@@ -80,12 +80,18 @@ class ビルド画面:
 
     def 開始(self, モード):
         幅, 高さ = shutil.get_terminal_size()
-        if sys.stdout.isatty():
+        端末 = sys.stdout.isatty()
+        if 端末:
             行 = ロゴを読む(max(1, 幅 - 1), 高さ)
             if self.装飾:
                 行 = ロゴを彩色(行, max(map(len, 行)))
             print("\n".join(行))
-        項目 = [] if sys.stdout.isatty() else ["DIVE"]
+        見出し = self.色付き("Windows EXE Builder" if 端末 else "DIVE Windows EXE Builder", 水色)
+        項目 = []
+        if 端末 and 幅 < 50:
+            print("  " + 見出し)
+        else:
+            項目.append(見出し)
         if モード:
             項目.append("リリース用" if モード == "release" else "開発用")
         項目.append(self.色付き(f"v{__version__}", 水色))

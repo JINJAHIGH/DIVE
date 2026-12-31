@@ -67,6 +67,9 @@ class ビルダー:
     def 進捗(self, 工程, 詳細="", 更新中=False):
         本文 = 工程
         if 詳細:
+            # 全角は2桁とし、処理中と完了後で区切りを同じ列に置く。
+            幅 = sum(1 if 字.isascii() else 2 for 字 in 工程)
+            本文 += " " * (28 - 幅)
             本文 += self.画面.色付き("  ·  ", 灰) + 詳細
         self.画面.行を表示(f"{self.率:3}%", 本文, 更新中=更新中)
 
@@ -92,9 +95,7 @@ class ビルダー:
     def 段階を記録(self, 名前, 秒):
         時間 = 所要時間(秒) if 秒 >= 0.05 else "0.1秒未満"
         self.記録(f"  {self.率:3}%  {名前}  {時間}")
-        # 段階名の全角文字は2桁で数え、時間を縦に揃える。
-        幅 = sum(1 if 字.isascii() else 2 for 字 in 名前)
-        self.進捗(名前 + " " * (24 - 幅), self.画面.色付き(時間, 灰))
+        self.進捗(名前, self.画面.色付き(時間, 灰))
 
     def 実行(self, 工程, 終了率, *引数, 段階=()):
         self.進捗(工程, "処理中", 更新中=True)
@@ -137,7 +138,7 @@ class ビルダー:
         if 終了コード:
             raise RuntimeError(f"{工程}で停止（終了コード {終了コード}）\n{最終行}".rstrip())
         self.率 = 終了率
-        詳細 = 最終行 if 最終行.startswith(("Python ", "DIVE ")) else ""
+        詳細 = 最終行.removeprefix("Python ") if 最終行.startswith(("Python ", "DIVE ")) else ""
         if 段階:
             詳細 = "合計 " + 所要時間(time.monotonic() - 開始)
         elif 版確認数 or 読込数:
