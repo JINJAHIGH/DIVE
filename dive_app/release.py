@@ -184,8 +184,8 @@ def 配布する(元, リリース先, 配布先):
             shutil.copyfileobj(入力, 一時)
         一時.close()
         ランチャーを用意(ランチャー, リリース先)
-        # Windowsのrenameは既存の同名EXEを上書きしない。
-        Path(一時.name).rename(版)
+        # 転送とランチャーの準備が済んでから、同じ版の本体を置き換える。
+        Path(一時.name).replace(版)
     return 版
 
 
@@ -200,8 +200,10 @@ def メイン(処理, *引数):
     if リリース先 is None or 配布先 is None:
         raise ValueError("リリースモードでは、リリース先フォルダと配布用フォルダを設定してください。")
     版 = リリース先 / f"DIVE_v{__version__}.exe"
-    if 版.exists():
-        raise FileExistsError(f"{版.name} は配布済みです。新しいバージョンでビルドしてください。")
+    if 版.is_dir():
+        raise IsADirectoryError(f"リリース先に同名のフォルダがあります。{版}")
+    if 処理 == "check" and 版.is_file():
+        print(f"配布済みの {版.name} を上書きします。")
     if 処理 == "publish":
         版 = 配布する(Path(引数[0]).absolute(), リリース先, 配布先)
         print(f"リリース：{版}")
