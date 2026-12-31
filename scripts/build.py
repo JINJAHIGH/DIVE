@@ -3,11 +3,9 @@
 import argparse
 import json
 import os
-import queue
 import re
 import subprocess
 import sys
-import threading
 import time
 import uuid
 from datetime import datetime
@@ -56,39 +54,11 @@ def 所要時間(秒):
     return (f"{int(分)}分 " if 分 else "") + f"{秒:.1f}秒"
 
 
-def 出力を読む(ストリーム):
-    """出力のない間も1秒ごとに画面を更新できるよう、読み取りだけを別スレッドにする。"""
-    受信 = queue.SimpleQueue()
-
-    def 読み取り():
-        try:
-            for 行 in ストリーム:
-                受信.put(行)
-        except Exception as 例外:
-            受信.put(例外)
-        finally:
-            受信.put(None)
-
-    threading.Thread(target=読み取り, daemon=True).start()
-    while True:
-        try:
-            行 = 受信.get(timeout=1)
-        except queue.Empty:
-            yield None
-            continue
-        if 行 is None:
-            return
-        if isinstance(行, Exception):
-            raise 行
-        yield 行
-
-
 class ビルダー:
     def __init__(self, 画面, ログ):
         self.画面 = 画面
         self.ログ = ログ
         self.率 = 0
-        self.工程 = ""
         self.成果物 = {}
 
     def 記録(self, 内容):
@@ -104,15 +74,11 @@ class ビルダー:
         # 次の段階を検出した時点で前の行を確定する。同じ段階の再出力では計時を戻さない。
         現在 = ""
         開始 = time.monotonic()
-        for 行 in 出力を読む(ストリーム):
-            今 = time.monotonic()
-            if 行 is None:
-                経過 = f"経過 {所要時間(今 - 開始)}"
-                self.進捗(現在 or self.工程, 経過, 更新中=True)
-                continue
+        for 行 in ストリーム:
             if "INFO: " in 行:
                 for 率, パターン, 名前 in 段階:
                     if 率 > self.率 and re.search(パターン, 行):
+                        今 = time.monotonic()
                         if 現在:
                             self.段階を記録(現在, 今 - 開始)
                         self.率 = 率
@@ -131,8 +97,7 @@ class ビルダー:
         self.進捗(名前 + " " * (24 - 幅), self.画面.色付き(時間, 灰))
 
     def 実行(self, 工程, 終了率, *引数, 段階=()):
-        self.工程 = 工程
-        self.進捗(工程, 更新中=True)
+        self.進捗(工程, "処理中", 更新中=True)
         self.記録(f"  > {工程}")
         self.記録("実行：" + subprocess.list2cmdline(引数))
         最終行 = ""
