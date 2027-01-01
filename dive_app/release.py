@@ -149,6 +149,7 @@ def ランチャーをビルド(リリース先=None):
             コンパイラ, *resources, "/nologo", "/target:winexe", "/platform:x64", "/optimize+",
             "/codepage:65001", "/utf8output", f"/out:{ランチャー名}",
             "/win32icon:app.ico", "/resource:app.ico", "/resource:release.txt",
+            f"/resource:{ルート / 'assets/fontawesome/tray.json'},tray.json", ルート / "launcher/TrayMenu.cs",
             "/reference:System.Windows.Forms.dll,System.Drawing.dll,System.Web.Extensions.dll",
             ルート / "launcher/Program.cs", ルート / "launcher/DiffWindow.cs", ルート / "launcher/HostWindow.cs",
             ルート / "launcher/TaskbarIdentity.cs", ルート / "launcher/Backend.cs",

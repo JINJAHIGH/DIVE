@@ -33,11 +33,29 @@ function call(op,data={},files){
     else bridge.postMessage({id,op,...data});
   });
 }
-bridge.addEventListener("message",({data})=>{
-  if(data.trayPage){
-    if(!$("dialog[open]")){openPage(data.trayPage);pages[data.trayPage].firstChild.show(0)}
+let askingRestart=false;
+async function fromTray(key){
+  if(key==="restart"){
+    if(askingRestart)return;
+    if(active)return toast("処理が終わってから再起動してください。");
+    askingRestart=true;
+    try{
+      if(await confirmAction("再起動","DIVEを再起動しますか？未保存の内容は失われます。"))post("restart")
+    }finally{askingRestart=false}
     return
   }
+  const dialog=$("dialog[open]");
+  if(dialog){
+    if(key==="settings"&&dialog.classList.contains("hub"))return;
+    return toast("開いているダイアログを閉じてから操作してください。")
+  }
+  if(key==="settings")settings();
+  else if(key==="extract"||key==="compare"){
+    openPage(key);pages[key].firstChild.show(0)
+  }
+}
+bridge.addEventListener("message",({data})=>{
+  if(data.trayPage){fromTray(data.trayPage).catch(fail);return}
   if(data.progress){status(data.progress);return}
   const item=requests.get(data.id);if(!item)return;
   requests.delete(data.id);if(data.error)item.reject(Error(data.error));else item.resolve(data.result)
@@ -533,6 +551,7 @@ function theme(){
   body.style.setProperty("--railAccent",dark&&prefs.アクセントカラー.toLowerCase()==="#0065ce"?"#4a9dff":"var(--a)");
   body.style.setProperty("--size",prefs.画面サイズ+"pt");body.style.setProperty("--codeSize",prefs.コードサイズ+"pt");
   body.style.fontFamily=prefs.画面フォント||"";body.style.setProperty("--code",prefs.コードフォント||"Consolas,monospace");
+  post("trayTheme",{dark,animations:motion()});
   sidebar.update(dark);
   document.querySelectorAll("[data-icon]").forEach(draw);
   document.querySelectorAll(".flake").forEach(e=>e.remove());

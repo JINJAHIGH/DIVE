@@ -24,6 +24,8 @@ internal sealed class HostWindow : FlatWindow
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
     readonly Backend backend;
     readonly NotifyIcon tray;
+    readonly TrayMenu trayMenu;
+    static readonly string UserKey = @"Local\DIVE.Web." + System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
     bool ready, exiting;
     static bool restart;
     readonly MemoryMappedViewAccessor handles;
@@ -42,12 +44,17 @@ internal sealed class HostWindow : FlatWindow
         tray.MouseClick += (s,e) => { if (e.Button == MouseButtons.Left) Restore(); };
         tray.MouseDoubleClick += (s,e) => { if (e.Button == MouseButtons.Left) Restore(); };
         tray.BalloonTipClicked += delegate { Restore(); };
-        tray.ContextMenuStrip.Items.Add("DIVEを表示", null, delegate { Restore(); });
-        tray.ContextMenuStrip.Items.Add(new ToolStripSeparator());
-        tray.ContextMenuStrip.Items.Add("Officeファイルを抽出", null, delegate { OpenFromTray("extract"); });
-        tray.ContextMenuStrip.Items.Add("ファイル・フォルダを比較", null, delegate { OpenFromTray("compare"); });
-        tray.ContextMenuStrip.Items.Add(new ToolStripSeparator());
-        tray.ContextMenuStrip.Items.Add("終了", null, delegate { exiting = true; Close(); });
+        var menu = tray.ContextMenuStrip;
+        menu.Items.Add("DIVEを表示", null, delegate { Restore(); }).Tag = "house";
+        menu.Items.Add("DIVE 設定", null, delegate { OpenFromTray("settings"); }).Tag = "settings";
+        menu.Items.Add("全てのウィンドウを表示", null, delegate { RevealAll(); }).Tag = "window-restore";
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Officeファイルを抽出", null, delegate { OpenFromTray("extract"); }).Tag = "folder";
+        menu.Items.Add("ファイル・フォルダを比較", null, delegate { OpenFromTray("compare"); }).Tag = "clone";
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("再起動", null, delegate { OpenFromTray("restart"); }).Tag = "restart";
+        menu.Items.Add("終了", null, delegate { exiting = true; Close(); }).Tag = "power-off";
+        trayMenu = new TrayMenu(menu);
         Padding = new Padding(4);
         view.Dock = DockStyle.Fill;
         view.DefaultBackgroundColor = background;
@@ -158,6 +165,43 @@ internal sealed class HostWindow : FlatWindow
         Send(json.Serialize(new { trayPage = page }));
     }
 
+    // CLI から起動された個別プロセスにも同じユーザー・セッション内でだけ通知する。
+    void RevealAll()
+    {
+        using (var self = Process.GetCurrentProcess())
+        {
+            foreach (var other in Process.GetProcessesByName(self.ProcessName))
+            using (other)
+            {
+                if (other.Id == self.Id) continue;
+                try
+                {
+                    EventWaitHandle signal;
+                    if (!EventWaitHandle.TryOpenExisting(UserKey + ".Reveal." + other.Id, out signal)) continue;
+                    using (signal)
+                        if (String.Equals(other.MainModule.FileName, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+                            signal.Set();
+                }
+                catch (InvalidOperationException) { } // 一覧の取得後に終了した場合。
+                catch (System.ComponentModel.Win32Exception) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+        RevealWindows();
+    }
+
+    void RevealWindows()
+    {
+        Restore();
+        foreach (var window in OwnedForms)
+        {
+            if (window == splash || window.IsDisposed || window.Disposing) continue;
+            window.Show();
+            if (window.WindowState == FormWindowState.Minimized) window.WindowState = FormWindowState.Normal;
+            window.BringToFront();
+        }
+    }
+
     void Restore()
     {
         Show();
@@ -254,6 +298,10 @@ internal sealed class HostWindow : FlatWindow
                     UpdateMemoryTarget();
                     view.Focus();
                     return;
+                case "trayTheme":
+                    trayMenu.Dark = (bool)data["dark"];
+                    trayMenu.Animations = (bool)data["animations"];
+                    return;
                 case "notify":
                     if (!Visible && tray.Visible)
                         tray.ShowBalloonTip(3000, "DIVE", (string)data["text"], ToolTipIcon.Info);
@@ -278,7 +326,7 @@ internal sealed class HostWindow : FlatWindow
                 case "hide": Close(); return;
                 case "cancel": backend.Cancel(); return;
                 case "restart":
-                    if (backend.Busy) throw new InvalidOperationException("処理が終わってから再起動してください。");
+                    if (backend.Busy) { MessageBox.Show(this, "処理が終わってから再起動してください。", "DIVE"); return; }
                     restart = exiting = true;
                     Close();
                     return;
@@ -370,9 +418,17 @@ internal sealed class HostWindow : FlatWindow
         core.Navigate(Origin);
     }
 
+    RegisteredWaitHandle Listen(EventWaitHandle signal, Action action)
+    {
+        return ThreadPool.RegisterWaitForSingleObject(signal, delegate {
+            try { if (IsHandleCreated) BeginInvoke(action); }
+            catch (InvalidOperationException) { } // 終了と再起動が重なった場合。
+        }, null, Timeout.Infinite, false);
+    }
+
     internal static void Run(string path, bool animate)
     {
-        string key = @"Local\DIVE.Web." + System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
+        string key = UserKey;
         if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DIVE_OPEN"))) key += Guid.NewGuid().ToString("N");
         bool first;
         using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, key, out first))
@@ -428,12 +484,14 @@ internal sealed class HostWindow : FlatWindow
                     host.Close();
                 }
             };
-            var registration = ThreadPool.RegisterWaitForSingleObject(show, delegate {
-                try { if (host.IsHandleCreated) host.BeginInvoke(new Action(host.Restore)); }
-                catch (InvalidOperationException) { } // 終了と再起動が重なった場合。
-            }, null, Timeout.Infinite, false);
-            try { Application.Run(host); }
-            finally { registration.Unregister(null); }
+            using (var self = Process.GetCurrentProcess())
+            using (var all = new EventWaitHandle(false, EventResetMode.AutoReset, UserKey + ".Reveal." + self.Id))
+            {
+                var single = host.Listen(show, host.Restore);
+                var group = host.Listen(all, host.RevealWindows);
+                try { Application.Run(host); }
+                finally { single.Unregister(null); group.Unregister(null); }
+            }
         }
     }
 }

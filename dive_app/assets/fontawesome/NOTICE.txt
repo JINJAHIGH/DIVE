@@ -1,5 +1,7 @@
 # Font Awesome Free 6.7.2
 
+The notification menu uses Solid paths from the same Font Awesome release, normalized to absolute SVG commands in tray.json by Asanize. The restart symbol is Asanize's own artwork (MIT, © 2026 JINJAHIGH).
+
 The [file-code icon](https://github.com/FortAwesome/Font-Awesome/blob/6.7.2/svgs/solid/file-code.svg) used in the interface is part of Font Awesome Free by Fonticons, Inc., licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See the accompanying license.
 
 The Qt UI and exported comparison HTML use the Regular and Solid paths in icons.json from [Font Awesome Free 6.7.2](https://github.com/FortAwesome/Font-Awesome/tree/6.7.2/svgs). Each entry records the style, original width, height and SVG path. The application centers, scales and recolors the artwork, uses an outline for the filter and gear rotates the sync icon, and replaces the sun’s outer contour with eight rounded rays. Attribution is embedded in the HTML.
