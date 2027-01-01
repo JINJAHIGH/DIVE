@@ -39,8 +39,14 @@ internal sealed class HostWindow : FlatWindow
         this.backend = backend;
         OpeningAnimation.Place(this);
         tray = new NotifyIcon { Icon = icon, Text = "DIVE", ContextMenuStrip = new ContextMenuStrip() };
-        tray.DoubleClick += delegate { Restore(); };
-        tray.ContextMenuStrip.Items.Add("DIVE を表示", null, delegate { Restore(); });
+        tray.MouseClick += (s,e) => { if (e.Button == MouseButtons.Left) Restore(); };
+        tray.MouseDoubleClick += (s,e) => { if (e.Button == MouseButtons.Left) Restore(); };
+        tray.BalloonTipClicked += delegate { Restore(); };
+        tray.ContextMenuStrip.Items.Add("DIVEを表示", null, delegate { Restore(); });
+        tray.ContextMenuStrip.Items.Add(new ToolStripSeparator());
+        tray.ContextMenuStrip.Items.Add("Officeファイルを抽出", null, delegate { OpenFromTray("extract"); });
+        tray.ContextMenuStrip.Items.Add("ファイル・フォルダを比較", null, delegate { OpenFromTray("compare"); });
+        tray.ContextMenuStrip.Items.Add(new ToolStripSeparator());
         tray.ContextMenuStrip.Items.Add("終了", null, delegate { exiting = true; Close(); });
         Padding = new Padding(4);
         view.Dock = DockStyle.Fill;
@@ -146,6 +152,12 @@ internal sealed class HostWindow : FlatWindow
         }
     }
 
+    void OpenFromTray(string page)
+    {
+        Restore();
+        Send(json.Serialize(new { trayPage = page }));
+    }
+
     void Restore()
     {
         Show();
@@ -189,14 +201,19 @@ internal sealed class HostWindow : FlatWindow
                 MessageBox.Show(this, "処理が完了してから終了してください。", "DIVE");
                 return;
             }
-            if (!exiting) { e.Cancel = true; Hide(); tray.Visible = true; return; }
+            if (!exiting) { e.Cancel = true; Hide(); return; }
         }
         base.OnFormClosing(e);
     }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing && tray != null) tray.Dispose();
+        if (disposing && tray != null)
+        {
+            tray.Visible = false;
+            if (tray.ContextMenuStrip != null) tray.ContextMenuStrip.Dispose();
+            tray.Dispose();
+        }
         base.Dispose(disposing);
     }
 
@@ -227,14 +244,19 @@ internal sealed class HostWindow : FlatWindow
             var data = json.Deserialize<Dictionary<string,object>>(e.WebMessageAsJson);
             id = (int)data["id"];
             string op = (string)data["op"];
-            string result = null;
+            object result = null;
             switch (op)
             {
                 case "ready":
                     Target(data);
                     ready = true;
+                    tray.Visible = true;
                     UpdateMemoryTarget();
                     view.Focus();
+                    return;
+                case "notify":
+                    if (!Visible && tray.Visible)
+                        tray.ShowBalloonTip(3000, "DIVE", (string)data["text"], ToolTipIcon.Info);
                     return;
                 case "drop":
                     var paths = new List<string>();
@@ -261,7 +283,25 @@ internal sealed class HostWindow : FlatWindow
                     Close();
                     return;
                 case "exit": exiting = true; Close(); return;
+                case "fonts":
+                    var families = new List<string>();
+                    using (var collection = new System.Drawing.Text.InstalledFontCollection())
+                        foreach (var family in collection.Families)
+                            using (family) families.Add(family.Name);
+                    result = families;
+                    break;
                 case "pick": result = Pick((string)data["mode"]); break;
+                case "logWindow":
+                    var log = new Form { Text = "実行ログ - DIVE", Icon = Icon, Size = new Size(830, 530),
+                        StartPosition = FormStartPosition.CenterParent };
+                    bool dark = (bool)data["dark"];
+                    log.Controls.Add(new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
+                        ScrollBars = ScrollBars.Both, WordWrap = false,
+                        BackColor = dark ? Color.FromArgb(35, 38, 46) : SystemColors.Window,
+                        ForeColor = dark ? Color.WhiteSmoke : SystemColors.WindowText,
+                        Text = ((string)data["text"]).Replace("\n", Environment.NewLine) });
+                    log.Show(this);
+                    break;
                 case "detach":
                     new DiffWindow(data, Icon).Show(this);
                     break;

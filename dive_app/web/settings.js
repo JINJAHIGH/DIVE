@@ -38,28 +38,100 @@ function comparisonDetail(rows,index,name,request=call){
   panel.jump=grid.jump;panel.append(tabsEl,row(pin,hide,pop),shelf);return panel
 }
 
+function aboutEffects(page){
+  const distances=[64,142,26,102,178];
+  let bag=[],previous,sign=Math.random()<.5?-1:1,index=0;
+  return logo=>{
+    if(!bag.length){
+      bag=Object.keys(init.about);
+      for(let i=bag.length-1;i>0;i--){
+        const j=Math.floor(Math.random()*(i+1));
+        [bag[i],bag[j]]=[bag[j],bag[i]]
+      }
+      if(bag.at(-1)===previous)bag.reverse()
+    }
+    previous=bag.pop();
+    const node=el("span","flying"),dx=sign*distances[index],cy=logo.offsetTop+34;
+    sign*=-1;if(sign>0)index=(index+1)%distances.length;
+    node.innerHTML='<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round">'+init.about[previous]+'</svg>';
+    node.style.top=cy-16+"px";node.setAttribute("aria-hidden","true");page.append(node);
+    const height=Math.min(cy-24,154-Math.abs(dx)*.39);
+    function paint(t){
+      const x=dx*(1-(1-t)**2),y=-height*(1-(1-1.55*t)**2);
+      node.style.transform="translate("+x+"px,"+y+"px) rotate("+dx*.2*t+"deg) scale("+(1-(1-Math.min(t/.32,1))**3)+")";
+      node.style.opacity=Math.min(1,t/.16,(1-t)/.32);
+      if(t===1)node.remove()
+    }
+    if(motion()){paint(0);tween(680,paint)}
+    else{paint(.55);setTimeout(()=>node.remove(),380)}
+  }
+}
+
 function settings(){
   const fields={},rail=el("div","rail"),navList=el("div","hubNav",el("i","track")),sheet=el("div","sheet"),heading=title("基本");
   const dialog=el("dialog","hub"),box=el("div","hubBody");
-  const categories=[["基本","gear"],["外観と演出","sun"],["抽出と比較","clone"],["出力","file-lines"],["履歴","arrows-rotate"],
-    ["SQL接続","database"],["個人設定の引き継ぎ","copy"],["DIVEについて","dive"]];
-  categories.push(["開発","file-code"]);
+  const categories=[["基本","gear"],["外観","table-columns"],["SQL","database"],["出力","folder"],
+    ["履歴","clock"],["ログ","file-lines"],["DIVE について","dive"],["開発","code"]];
   const pages=categories.map(()=>el("div","settingsPage")),menu=[];
   let selected=-1,connections,edited=false,startWas,closing=false;
   function close(){
     if(closing)return;closing=true;
     if(!motion())return dialog.close();
     dialog.classList.add("leaving");
-    setTimeout(()=>dialog.close(),190)
+    setTimeout(()=>dialog.close(),220)
+  }
+  const highlight=navList.firstChild;
+  let drag;
+  function align(){
+    if(!drag)highlight.style.transform="translateY("+menu[selected].offsetTop+"px)"
   }
   function choose(i){
-    const prev=selected;selected=i;heading.textContent=categories[i][0];sheet.replaceChildren(pages[i]);sheet.scrollTop=0;
-    track(navList,menu[i]);
+    if(selected===i)return;
+    const initial=selected<0;
+    if(initial)highlight.style.transition="none";
+    else menu[selected].removeAttribute("aria-current");
+    selected=i;menu[i].setAttribute("aria-current","page");
+    heading.textContent=categories[i][0];heading.hidden=i===6;
+    sheet.replaceChildren(pages[i]);sheet.scrollTop=0;
+    align();
+    if(initial){highlight.getBoundingClientRect();highlight.style.transition=""}
+    else if(motion()&&!dialog.getAnimations().length)pages[i].animate([{opacity:.72},{opacity:1}],{duration:135,easing:"ease-out"});
     menu[i].focus({preventScroll:true});
-    animate(pages[i],[{opacity:0,transform:"translateY("+(prev<i?9:-9)+"px)"},{opacity:1,transform:"none"}]);
-    reset.hidden=i>5;
-    if(i===5&&!connections)connectionEditor().catch(fail)
+    reset.hidden=i>4;
+    if(i===1)loadFonts().catch(fail);
+    if(i===2&&!connections)connectionEditor().catch(fail);
+    if(i===5)showLog();
+    if(i===6)loadDate()
   }
+  navList.onpointerdown=e=>{
+    const source=e.target.closest('button[aria-current="page"]');
+    if(!source||!e.isPrimary||e.button!==0)return;
+    drag={source,id:e.pointerId,y:e.clientY,top:source.offsetTop};
+    if(e.isTrusted)source.setPointerCapture(e.pointerId)
+  };
+  navList.onpointermove=e=>{
+    if(!drag||e.pointerId!==drag.id)return;
+    const dy=e.clientY-drag.y;
+    if(Math.abs(dy)<4&&!navList.classList.contains("sliding"))return;
+    navList.classList.add("sliding");
+    const y=Math.max(0,Math.min(navList.offsetHeight-highlight.offsetHeight,drag.top+dy));
+    highlight.style.transform="translateY("+y+"px)";
+    drag.target?.classList.remove("candidate");
+    drag.target=document.elementFromPoint(e.clientX,e.clientY)?.closest(".hubNav button");
+    drag.target?.classList.add("candidate")
+  };
+  function finish(e){
+    if(!drag||e.pointerId!==drag.id)return;
+    const {source,target}=drag;drag=null;
+    navList.classList.remove("sliding");target?.classList.remove("candidate");
+    if(e.type==="pointerup"&&target&&target!==source){
+      const suppress=click=>click.stopImmediatePropagation();
+      source.addEventListener("click",suppress,{capture:true,once:true});
+      setTimeout(()=>source.removeEventListener("click",suppress,true),0);
+      target.click()
+    }else align()
+  }
+  navList.onpointerup=navList.onpointercancel=navList.onlostpointercapture=finish;
   function group(i,name){
     const list=el("div","options");pages[i].append(el("h3","sub",name),list);
     return list
@@ -76,82 +148,194 @@ function settings(){
     if(typeof v==="number"){x.type="number";x.min=1}
     return x
   }
-  const general=group(0,"起動と更新");
-  const startup=check("").box;startup.disabled=true;
-  call("startup").then(v=>{startWas=v;startup.checked=v;startup.disabled=false}).catch(fail);
-  option(general,"circle-right","Windows と一緒に起動","サインインしたときに DIVE を開きます。",startup,"green");
-  option(general,"arrows-rotate","更新を自動で確認","起動時に配布先の最新バージョンを調べます。",field("自動更新確認"),"violet");
-  const save=group(0,"保存先");
-  const dir=field("保存先");dir.placeholder="保存先フォルダ";dir.className="fill";
-  save.append(row(dir,btn("参照…",async()=>dir.value=await call("pick",{mode:"folder"})||dir.value)));
-  const ui=group(0,"ウィンドウ");
-  option(ui,"thumbtack","サイドバーを固定","オフにするとポインターを離したときに折りたたみます。",field("サイドバー固定"),"gold");
-  const themes=group(1,"テーマ"),selector=el("div","themes");themes.append(selector);
-  const themeInput=field("外観");
-  for(const [v,name] of Object.entries({auto:"自動",light:"ライト",dark:"ダーク",xp:"Windows XP",win7:"Windows 7"})){
-    const swatch=el("span","swatch "+v,el("i"),el("i"),el("i"));
-    const b=btn(swatch,()=>{themeInput.value=v;selector.querySelectorAll("button").forEach(x=>x.classList.toggle("active",x===b))},"themeBtn");
-    b.append(name);b.classList.toggle("active",v===prefs.外観);selector.append(b)
+  let imported=false,changes=Promise.resolve();
+  const note=muted(""),instant=["サイドバー固定","外観","季節テーマ","アクセントカラー"];
+  function applyNow(keys){
+    const patch=Object.fromEntries(keys.map(k=>[k,read(fields[k])]));
+    changes=changes.then(()=>persist(patch)).catch(error=>{
+      for(const k of keys)write(fields[k],prefs[k]);
+      showColor();fail(error)
+    })
   }
-  const accent=field("アクセントカラー");accent.type="color";
-  option(themes,"circle-dot","アクセントカラー","ライト・ダークで選択や実行に使う色です。",accent);
-  const effects=group(1,"演出");
-  option(effects,"circle-right","アニメーション","起動、画面切り替え、選択時に動きを付けます。",field("アニメーション"),"violet");
-  option(effects,"window-restore","起動アニメーション","現在のテーマでプレビューします。",btn("再生",()=>{close();setTimeout(()=>anchor("replay"),230)}));
-  option(effects,"window-restore","GPU 描画","通常はオフでメモリを節約します。動きが重い場合はオンにして再起動してください。",field("GPU描画"));
-  const weather=fields.季節テーマ=select(["オフ","雪"]);weather.selectedIndex=Number(prefs.季節テーマ==="snow");
-  option(effects,"sun","季節の演出","背景に雪を降らせます。",weather,"gold");
-  const fonts=group(1,"フォント");
-  for(const key of ["画面フォント","画面サイズ","コードフォント","コードサイズ"])option(fonts,"file-code",key,"",field(key));
-  const compare=group(2,"ファイルの読み取り");
-  option(compare,"file-lines","Excel シートを含む","セルやシートの情報も読み取ります。",field("シートを含む"),"green");
-  option(compare,"clone","VBA の保存差分を無視","保存やビルドのたびに変わる項目を比較から除きます。",field("VBA保存差分を無視"));
-  const filtered=group(2,"差分だけを表示");
-  option(filtered,"file-lines","表データ","シート・JSON・CSV など",field("表の差分のみ"));
-  option(filtered,"file-code","コード","VBA・SQL など",field("コードの差分のみ"),"violet");
-  const dest=group(3,"出力後の操作");
-  option(dest,"window-restore","HTML ファイルを開く","",field("HTMLを開く"));
-  option(dest,"file-lines","フォルダを開く","",field("比較フォルダを開く"),"green");
-  const patterns=group(3,"ファイル名とフォルダ名");
-  for(const key of Object.keys(prefs).filter(k=>k.endsWith("名")))patterns.append(el("label","field",key,field(key)));
-  const log=group(4,"最近の操作");
-  option(log,"arrows-rotate","実行履歴を保存","パスや検索条件を保存し、後から復元できます。",field("履歴を保存"));
-  option(log,"sun","保存日数","最大 365 日",field("履歴日数"),"gold");
-  option(log,"file-lines","保存件数","画面ごとに最大 200 件",field("履歴件数"),"green");
-  log.append(row(btn("実行ログ",()=>modal("実行ログ",stack(viewer(sessionLog.join("\n")),btn("ログを消去",()=>{sessionLog.length=0;toast("消去しました")})))),
-    btn("履歴を一括消去",async()=>{
+  function read(x){return x.type==="checkbox"?x.checked:x.type==="number"?Number(x.value):x.value}
+  function write(x,v){if(x.type==="checkbox")x.checked=v;else x.value=v}
+  function draft(){
+    const settings={};
+    for(const [key,x] of Object.entries(fields)){
+      if(!x.validity.valid){
+        choose(pages.findIndex(p=>p.contains(x)));x.focus();x.reportValidity();
+        throw Error(key+" の入力値を確認してください。")
+      }
+      settings[key]=read(x)
+    }
+    return {settings,imported,...(edited?{connections}:{})}
+  }
+  const general=group(0,"起動とアップデート"),startup=check("").box;
+  startup.disabled=true;
+  call("startup").then(v=>{startWas=v;if(!imported)startup.checked=v;startup.disabled=false}).catch(fail);
+  option(general,"arrows-rotate","アップデートの自動確認","バックグラウンドで定期的にアップデートを確認します。",field("自動更新確認"));
+  option(general,"power-off","PC立ち上げ時に起動","Windowsへのサインイン時にDIVEを起動します。",startup,"green");
+  const transfer=group(0,"個人設定の引き継ぎ"),withHistory=check("実行履歴（パス・検索語・SQLの実行条件）");
+  transfer.append(row(btn("インポート",async()=>{
+    const path=await call("pick",{mode:"file"});if(!path)return;
+    await changes;
+    const data=await call("settingsImport",{path});
+    imported=true;edited=false;connections=null;
+    for(const [k,x] of Object.entries(fields))write(x,data.settings[k]);
+    if(typeof data.startup==="boolean")startup.checked=data.startup;
+    showColor();note.textContent=data.history?"「保存」で履歴を既存の履歴に統合します。":"読み込みました。設定を確認して「保存」を押してください。"
+  }),btn("エクスポート",async()=>{
+    const data=draft(),output=await call("pick",{mode:"folder"});
+    if(output)toast(String(await call("settingsExport",{...data,output,history:withHistory.box.checked,startup:startup.disabled?null:startup.checked})))
+  })),muted("インポートした内容は「保存」で反映されます。"));
+  group(0,"エクスポートに含める項目").append(withHistory);
+  option(group(0,"システム"),"window-restore","GPU 描画","変更は再起動後に反映されます。",field("GPU描画"));
+
+  function toggle(list,key,text,switchStyle=false){
+    const x=field(key);
+    if(switchStyle)x.className="switch";
+    list.append(el("label","preference",x,text))
+  }
+  const appearance=group(1,"画面と配色");
+  toggle(appearance,"サイドバー固定","サイドバーの展開を固定する",true);
+  for(const [key,values] of [["外観",init.themes],["季節テーマ",init.seasons]]){
+    const x=fields[key]=select([]);
+    for(const [v,name] of Object.entries(values))x.add(new Option(name,v));
+    x.value=prefs[key];appearance.append(el("label","field",key==="外観"?"テーマ":key,x))
+  }
+  const accent=field("アクセントカラー"),palette=row(),codeLabel=muted("");
+  accent.type="color";accent.setAttribute("aria-label","カスタム");
+  function showColor(){
+    codeLabel.textContent=accent.value;
+    for(const b of palette.querySelectorAll("button"))b.setAttribute("aria-pressed",b.value===accent.value)
+  }
+  for(const [name,color] of Object.entries({ブルー:"#0065ce",バイオレット:"#7952dc",ピンク:"#d33d91",レッド:"#ce3747",オレンジ:"#e07819",グリーン:"#16824d",ティール:"#00858c"})){
+    const b=btn("",()=>{accent.value=color;accent.onchange()},"colorChoice");
+    b.style.background=color;b.value=color;b.title=name;b.setAttribute("aria-label",name);palette.append(b)
+  }
+  palette.append(el("label","customColor","カスタム…",accent),codeLabel);
+  appearance.append(el("div","field row","アクセントカラー",palette));showColor();
+  toggle(appearance,"アニメーション","アニメーションを有効にする",true);
+  for(const k of instant)fields[k].onchange=()=>{showColor();applyNow([k])};
+  const fonts=group(1,"フォントとサイズ"),fontList=el("datalist");
+  fontList.id="fonts"+(++seq);fonts.append(fontList);
+  async function loadFonts(){
+    if(!fontList.children.length)for(const name of await call("fonts"))fontList.append(new Option(name,name))
+  }
+  for(const [key,min,max] of [["画面",9,14],["コード",8,24]]){
+    const name=field(key+"フォント"),size=field(key+"サイズ");
+    name.placeholder="既定";name.setAttribute("list",fontList.id);name.className="fill";
+    Object.assign(size,{min,max,required:true});
+    fonts.append(el("div","fontLine row",key,name,size,"pt"))
+  }
+  const filtered=group(1,"比較時に「差分のみ表示」をオンにする対象");
+  toggle(filtered,"表の差分のみ","表データ（シート・JSON・CSV など）");
+  toggle(filtered,"コードの差分のみ","コード（VBA・SQL など）");
+
+  const dir=field("保存先");dir.placeholder="保存先フォルダ";dir.className="fill";
+  group(3,"既定の出力先フォルダ").append(row(dir,btn("参照…",async()=>dir.value=await call("pick",{mode:"folder"})||dir.value)));
+  const patterns=group(3,"既定の出力フォルダ・ファイル名");
+  const labels={
+    "出力フォルダ名": "抽出・フォルダ",
+    "抽出HTML名": "抽出・HTML",
+    "比較フォルダ名": "比較・フォルダ",
+    "比較HTML名": "比較・HTML",
+    "検索フォルダ名": "検索・フォルダ",
+    "GitHTML名": "Git・HTML",
+    "テキスト変更前名": "テキスト比較・変更前",
+    "テキスト変更後名": "テキスト比較・変更後",
+    "テキストHTML名": "テキスト比較・HTML",
+    "SQL定義フォルダ名": "SQL定義・フォルダ",
+    "SQL定義HTML名": "SQL定義・HTML",
+    "SQL比較フォルダ名": "SQL比較・フォルダ",
+    "SQL比較HTML名": "SQL比較・HTML",
+    "権限ログ名": "SQL権限・Markdown",
+    "移行フォルダ名": "SQL移行・フォルダ",
+    "移行Excel名": "SQL移行・Excel",
+    "移行ひな形名": "SQL移行・ひな形",
+    "実行ログ名": "実行ログ",
+    "設定ファイル名": "個人設定・JSON"
+  };
+  for(const [key,label] of Object.entries(labels)){
+    const x=field(key);x.placeholder=init.defaults[key];patterns.append(el("label","field",label,x))
+  }
+  patterns.append(muted("任意の文字に {filename} ファイル名、{stem} 拡張子なし、{ext} 拡張子、{user} ユーザー名、{YYYYMMDD} 日付、{HHmmss} 時刻を組み合わせます。空欄は既定名を使用します。"));
+  const dest=group(3,"出力後の動作");
+  toggle(dest,"HTMLを開く","HTML出力完了後にファイルを開く");
+  toggle(dest,"比較フォルダを開く","全ファイル出力完了後にフォルダを開く");
+  const compare=group(3,"Officeファイルの解析");
+  toggle(compare,"シートを含む","Excelシートの内容を取得する");
+  toggle(compare,"VBA保存差分を無視","ビルド毎に変わるVBA項目を無視する");
+
+  const history=group(4,"履歴の保存");
+  toggle(history,"履歴を保存","履歴機能を有効にする",true);
+  for(const [key,label,max,unit] of [["履歴日数","保存期間",365,"日"],["履歴件数","ページごとの上限",200,"件"]]){
+    const x=field(key);x.max=max;x.required=true;history.append(el("label","preference",label,x,unit))
+  }
+  group(4,"履歴の管理").append(muted("履歴には入力パス・検索語・SQLの接続名やオブジェクト名が含まれます。保存をオフにしても既存の履歴は残ります。保存期間や件数を減らすと、保存時に上限を超えた履歴が削除されます。"),
+    row(btn("すべての履歴を消去",async()=>{
       if(await confirmAction("消去","全画面の実行履歴を消去しますか？")){
-        for(const page of Object.keys(names))await call("history",{page,record:[]});toast("履歴を消去しました")
+        for(const page of Object.keys(names))await call("history",{page,record:[]});toast("消去しました")
       }
     })));
-  log.append(btn("ログを書き出す",()=>saveDialog("ログ出力",d=>call("saveLog",{...d,text:sessionLog.join("\n")}),false)));
-  const transfer=group(6,"個人設定"),withHistory=check("引き継ぎに履歴を含める（ファイルパスや検索語を含みます）");
-  transfer.append(withHistory);
-  option(transfer,"arrow-up","エクスポート","SQL 接続設定を含みます。VBA 候補は含みません。",btn("書き出す",async()=>{
-    const output=await call("pick",{mode:"folder"});if(output)toast(String(await call("settingsExport",{output,history:withHistory.box.checked})))
-  }));
-  option(transfer,"arrow-down","インポート","設定ファイルを読み込み、保存済みの設定に反映します。",btn("読み込む",async()=>{
-    const path=await call("pick",{mode:"file"});
-    if(path&&await confirmAction("読み込む","現在の設定を更新します。\n"+path)){
-      prefs=await call("settingsImport",{path,history:withHistory.box.checked});theme();close();toast("個人設定を読み込みました。接続先の変更は再起動後に反映されます。")
-    }
-  }),"green");
-  const about=group(7,"DIVE  "+init.version);
-  about.append(title("Development, Inspection & Versioning Environment"),muted("Windows Forms  ·  Microsoft Edge WebView2  ·  Python"));
-  option(about,"arrows-rotate","バージョン情報","現在のバージョン  "+init.version,btn("更新を確認",checkUpdate));
-  const develop=group(8,"開発");
-  option(develop,"window-restore","起動アニメーション","設定を保存せずに再生します。",btn("再生",()=>{close();setTimeout(()=>anchor("replay"),230)}));
+  const all=check("すべて",true),filters=logCategories.map(name=>check(name,true)),logText=el("pre","logText");
+  function refreshLog(){
+    const enabled=logCategories.filter((_,i)=>filters[i].box.checked);
+    logText.textContent=sessionLog.filter(r=>enabled.includes(r.category)).map(r=>r.line).join("\n");
+    logText.scrollTop=logText.scrollHeight
+  }
+  all.box.onchange=()=>{for(const x of filters)x.box.checked=all.box.checked;refreshLog()};
+  for(const x of filters)x.box.onchange=()=>{all.box.checked=filters.every(y=>y.box.checked);refreshLog()};
+  document.addEventListener("logChanged",refreshLog);
+  dialog.addEventListener("close",()=>document.removeEventListener("logChanged",refreshLog),{once:true});
+  function showLog(){
+    pages[5].replaceChildren(el("div","logFilters row",all,...filters),logText,
+      row(btn("TXTに書き出す…",()=>saveDialog("ログ出力",d=>call("saveLog",{...d,text:logText.textContent}),false)),
+        btn("ログをクリア",()=>{sessionLog.length=0;refreshLog()}),
+        btn("別ウィンドウで表示",()=>call("logWindow",{text:logText.textContent,dark:body.classList.contains("dark")}))));
+    refreshLog()
+  }
+
+  const about=pages[6],date=el("div"),result=row();
+  about.classList.add("about");about.setAttribute("aria-label","DIVEについて");about.setAttribute("role","region");result.hidden=true;result.setAttribute("role","status");
+  async function loadDate(){
+    date.textContent="リリース日時  確認中…";
+    date.textContent="リリース日時  "+await call("releaseDate").catch(()=>"未確認")
+  }
+  const update=btn("アップデートを確認",async()=>{
+    update.disabled=true;result.hidden=false;result.textContent="確認中…";
+    try{
+      const version=await call("update");
+      if(version)result.replaceChildren(icon("arrow-up"),"DIVE "+version+" を利用できます。",primary("再起動",async()=>{
+        if(!active&&await confirmAction("再起動","更新して再起動します。未保存の内容は失われます。"))post("restart")
+      }));
+      else result.replaceChildren(icon("circle-check"),"現在のバージョンは最新です。")
+    }catch(error){result.replaceChildren(icon("circle-exclamation"),error.message)}
+    finally{update.disabled=false}
+  },"checkUpdate");
   let clicks=0;
+  const fly=aboutEffects(about);
   const aboutLogo=btn(icon("dive"),async()=>{
+    fly(aboutLogo);
     if(++clicks<(prefs.開発モード?5:10))return;
-    clicks=0;await persist({開発モード:!prefs.開発モード});menu[8].hidden=!prefs.開発モード;
-    animate(aboutLogo,[{transform:"rotateY(0)"},{transform:"rotateY(360deg)"}],420)
-  },"ghost");
-  aboutLogo.setAttribute("aria-label","DIVE");about.prepend(aboutLogo);
+    clicks=0;await changes;await persist({開発モード:!prefs.開発モード});
+    menu[7].hidden=!prefs.開発モード;
+    dialog.classList.toggle("developer",prefs.開発モード);
+    if(motion()&&prefs.開発モード){
+      const offsets=[8,18,-11,-7,12,-6,-3,4,2,1,0];
+      for(const node of [rail,box])node.animate(offsets.map(x=>({
+        transform:"translateX("+x*.35+"px)",filter:"drop-shadow("+x+"px 0 #ff000052) drop-shadow("+(-x)+"px 0 #00ffff52)"
+      })),{duration:420,easing:"steps(10)"})
+    }
+  },"aboutLogo");
+  aboutLogo.setAttribute("aria-label","DIVE ロゴ");
+  about.append(aboutLogo,el("strong","","DIVE"),el("div","","Development, Inspection & Versioning Environment"),
+    muted("バージョン "+init.version),date,update,result);
+  pages[7].append(primary("起動アニメーションを再生",()=>{close();setTimeout(()=>anchor("replay"),230)}));
   async function connectionEditor(defaults=false){
-    const data=await call("connections",{defaults});connections=data;
-    pages[5].replaceChildren();
-    const servers=group(5,"SQL Server"),list=select([]),editor=stack();
+    const data=await call("connections",{defaults,imported});connections=data;
+    pages[2].replaceChildren();
+    const servers=group(2,"SQL Server"),list=select([]),editor=stack();
     list.className="fill";
     const render=index=>{
       list.replaceChildren(...data.servers.map(v=>new Option(v.表示名,v.接続名)));list.selectedIndex=index;
@@ -175,43 +359,56 @@ function settings(){
       if(data.servers.length<2)throw Error("接続先を1件以上残してください。");
       if(await confirmAction("削除",list.selectedOptions[0].text+" の接続設定を削除しますか？")){edited=true;data.servers.splice(list.selectedIndex,1);render(0)}
     })),editor);render(0);
-    const options=group(5,"入力候補");
-    for(const [name,key] of [["スキーマ","schemas"],["権限ロール","roles"]]){
+    const options=group(2,"入力候補");
+    for(const [name,key] of [["DB.スキーマ候補","schemas"],["権限ロール候補","roles"]]){
       const box=input(name,(data[key]||[]).join("\n"),true);box.oninput=()=>{edited=true;data[key]=box.value.split("\n").filter(Boolean)};
       options.append(name,box)
     }
   }
   const done=primary("保存",async()=>{
-    const settings={};for(const [k,x] of Object.entries(fields))settings[k]=x.type==="checkbox"?x.checked:x.type==="number"?Number(x.value):x.value;
-    settings.季節テーマ=weather.selectedIndex?"snow":"off";
+    await changes;
+    const data=draft();
     if(startWas!==undefined&&startup.checked!==startWas)await call("startup",{enable:startup.checked});
-    prefs=await call("settings",{settings,...(edited?{connections}:{})});
-    close();theme();toast(edited?"設定を保存しました。接続先の変更は再起動後に反映されます。":"設定を保存しました。")
+    try{prefs=await call("settings",data)}
+    catch(error){
+      const key=Object.keys(fields).find(k=>error.message.startsWith(k+"のタグ"));
+      if(key){choose(3);fields[key].focus()}else if(edited)choose(2);
+      if(startWas!==undefined&&startup.checked!==startWas)await call("startup",{enable:startWas});
+      throw error
+    }
+    close();theme();toast(edited||imported?"設定を保存しました。接続先の変更は再起動後に反映されます。":"設定を保存しました。")
   });
   categories.forEach(([name,key],i)=>{
-    if([2,6,7].includes(i))navList.append(el("hr"));
-    const b=btn(icon(key),()=>choose(i),"ghost");
-    b.append(name);navList.append(b);menu.push(b)
+    if(i===2||i===5)navList.append(el("hr"));
+    const mark=icon(key);mark.dataset.tab="true";draw(mark);
+    const b=btn(mark,()=>choose(i),"ghost");
+    b.append(name);navList.append(b);menu[i]=b
   });
-  menu[8].hidden=!prefs.開発モード;
-  const logo=$("#logo").cloneNode(true);logo.removeAttribute("id");
-  rail.append(row(logo,title("DIVE 設定")),navList,space(),muted("DIVE  v"+init.version));
-  const reset=btn("標準に戻す",async()=>{
-    if(!await confirmAction("標準に戻す",categories[selected][0]+" の表示項目を初期値に戻します。保存すると反映されます。"))return;
-    for(const [key,x] of Object.entries(fields)){
-      if(!pages[selected].contains(x))continue;
-      const v=init.defaults[key];
-      if(key==="季節テーマ")x.selectedIndex=0;else if(x.type==="checkbox")x.checked=v;else x.value=v
+  menu[7].hidden=!prefs.開発モード;
+  dialog.classList.toggle("developer",prefs.開発モード);
+  rail.append(row(icon("dive"),title("DIVE")),navList,space());
+  const reset=btn("既定値",async()=>{
+    if(!await confirmAction("既定値","「"+categories[selected][0]+"」の設定を既定値に戻しますか？"))return;
+    for(const [key,x] of Object.entries(fields))if(pages[selected].contains(x))write(x,init.defaults[key]);
+    if(selected===0){startup.checked=false;withHistory.box.checked=false}
+    if(selected===1){showColor();applyNow(instant)}
+    if(selected===2){await connectionEditor(true);edited=true}
+  });
+  sheet.onkeydown=e=>{
+    if(e.key==="Enter"&&!e.isComposing&&e.target.matches('input:not([type=checkbox],[type=color])')){
+      e.preventDefault();done.click()
     }
-    if(selected===0)startup.checked=false;
-    if(selected===1)selector.querySelector("button").click();
-    if(selected===5){await connectionEditor(true);edited=true}
-  });
-  box.append(row(heading,space(),ib("xmark","閉じる",close)),sheet,end(reset,space(),btn("キャンセル",close),done));
-  dialog.append(rail,box);body.append(dialog);dialog.oncancel=e=>{e.preventDefault();close()};
-  dialog.onclose=()=>{if(dialog.querySelector("#toast"))body.append($("#toast"));dialog.remove()};
+  };
+  box.append(row(heading,space(),ib("xmark","閉じる",close)),sheet,end(reset,note,space(),btn("キャンセル",close),done));
+  dialog.append(rail,box);body.append(dialog);dialog.oncancel=e=>{e.preventDefault();if(drag)finish({pointerId:drag.id});else close()};
+  dialog.onclose=()=>{if(imported)post("discardImport");if(dialog.querySelector("#toast"))body.append($("#toast"));dialog.remove()};
+  dialog.onpointerdown=e=>{
+    if(e.button||e.target!==dialog)return;
+    const r=dialog.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()
+  };
   dialog.showModal();choose(0);
-  const observer=new ResizeObserver(()=>track(navList,menu[selected]));
+  const observer=new ResizeObserver(align);
   observer.observe(navList);
   dialog.addEventListener("close",()=>observer.disconnect(),{once:true});
 }

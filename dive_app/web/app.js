@@ -8,14 +8,17 @@ function animate(el,frames,duration=240){
   if(motion())el.animate(frames,{duration,easing:"cubic-bezier(.18,.78,.18,1)"});
 }
 function enter(el){animate(el,[{transform:"translateY(6px)",opacity:0},{transform:"none",opacity:1}])}
-const sessionLog=[];
-function status(text){
+const sessionLog=[],logCategories=["アプリ","抽出","比較","検索","Git","SQL","設定"];
+function status(text,error=false){
   $("#status").textContent=text;
-  sessionLog.push(new Date().toLocaleTimeString()+"　"+text);
-  if(sessionLog.length>500)sessionLog.shift()
+  const category=$(".hub[open]")?"設定":({extract:"抽出",compare:"比較",search:"検索",git:"Git",sql:"SQL"})[page]||"アプリ";
+  sessionLog.push({category,line:new Date().toLocaleTimeString()+" ["+category+"] "+(error?"ERROR ":"")+text});
+  if(sessionLog.length>1000)sessionLog.shift();
+  if($(".logText"))document.dispatchEvent(new Event("logChanged"))
 }
 function toast(text,error=false){
-  status(text);const el=$("#toast");if($("dialog[open]"))$("dialog[open]:last-of-type")?.append(el);else body.append(el);clearTimeout(timer);el.hidden=false;el.textContent=text;el.classList.toggle("error",error);
+  if(document.hidden)post("notify",{text:String(text).slice(0,240)});
+  status(text,error);const el=$("#toast");if($("dialog[open]"))$("dialog[open]:last-of-type")?.append(el);else body.append(el);clearTimeout(timer);el.hidden=false;el.textContent=text;el.classList.toggle("error",error);
   timer=setTimeout(()=>el.hidden=true,error?8500:3400);
 }
 function fail(e){toast(e.message||String(e),true)}
@@ -31,6 +34,10 @@ function call(op,data={},files){
   });
 }
 bridge.addEventListener("message",({data})=>{
+  if(data.trayPage){
+    if(!$("dialog[open]")){openPage(data.trayPage);pages[data.trayPage].firstChild.show(0)}
+    return
+  }
   if(data.progress){status(data.progress);return}
   const item=requests.get(data.id);if(!item)return;
   requests.delete(data.id);if(data.error)item.reject(Error(data.error));else item.resolve(data.result)
@@ -64,11 +71,26 @@ function icon(key){
 function draw(svg){
   const key=svg.dataset.icon,theme=prefs.外観;
   if(key==="dive"){
-    svg.setAttribute("viewBox","0 0 28 28");
+    svg.setAttribute("viewBox","0 0 32 32");
     svg.replaceChildren($("#logo path").cloneNode(true));
     return;
   }
-  if(["xp","win7"].includes(theme)&&init.classic[key]){
+  if(svg.closest("#sidebar")&&init.sidebar[key]){
+    if(["xp","win7"].includes(theme)&&init.classic[key]){
+      const id="rail"+(++seq),colors={...init.colors};
+      if(theme==="win7")Object.assign(colors,{blue:["#b0f0ff","#0662bb"],green:["#ddff9d","#00954c"],steel:["#ffffff","#51677d"],paper:["#ffffff","#a6d8ef"]});
+      const defs=Object.entries(colors).map(([k,[a,b]])=>{
+        const gloss=theme==="win7"&&["steel","blue"].includes(k)?'<stop offset=".48" stop-color="#76b7e2"/><stop offset=".52" stop-color="'+b+'"/>':"";
+        return '<linearGradient id="'+id+k+'" x2="0" y2="1"><stop stop-color="'+a+'"/>'+gloss+'<stop offset="1" stop-color="'+b+'"/></linearGradient>'
+      }).join("");
+      svg.setAttribute("viewBox","0 0 32 32");svg.innerHTML="<defs>"+defs+"</defs>"+init.classic[key].replaceAll("url(#","url(#"+id);
+    }else{
+      svg.setAttribute("viewBox","0 0 20 20");svg.innerHTML=init.sidebar[key];
+      svg.firstChild.setAttribute("width",20);svg.firstChild.setAttribute("height",20)
+    }
+    return
+  }
+  if(!svg.dataset.tab&&["xp","win7"].includes(theme)&&init.classic[key]){
     const id="paint"+(++seq);
     const colors={...init.colors};
     if(theme==="win7")Object.assign(colors,{blue:["#def8ff","#1269b9"],green:["#daffad","#009550"],paper:["#fff","#b3d5ef"]});
@@ -76,7 +98,7 @@ function draw(svg){
     svg.setAttribute("viewBox","-1 -1 34 34");
     svg.innerHTML="<defs>"+defs+"</defs>"+init.classic[key].replaceAll("url(#","url(#"+id);
   }else{
-    const [,w,h,path]=init.icons[key]||["",24,24,"M2 5a10 4 0 1 0 20 0 10 4 0 1 0-20 0M2 8v4c0 5 20 5 20 0V8c-4 5-16 5-20 0M2 15v4c0 5 20 5 20 0v-4c-4 5-16 5-20 0"];
+    const [,w,h,path]=init.icons[key]||init.icons["circle-question"];
     svg.setAttribute("viewBox","0 0 "+w+" "+h);svg.innerHTML='<path d="'+path+'"/>';
   }
 }
@@ -508,15 +530,16 @@ function theme(){
   body.className=(dark?"dark":prefs.外観)+(prefs.アニメーション?"":" still")+(active?" busy":"");
   body.style.setProperty("--a",["xp","win7"].includes(prefs.外観)?"":prefs.アクセントカラー);
   body.style.setProperty("--rv-accent","var(--a)");
+  body.style.setProperty("--railAccent",dark&&prefs.アクセントカラー.toLowerCase()==="#0065ce"?"#4a9dff":"var(--a)");
   body.style.setProperty("--size",prefs.画面サイズ+"pt");body.style.setProperty("--codeSize",prefs.コードサイズ+"pt");
   body.style.fontFamily=prefs.画面フォント||"";body.style.setProperty("--code",prefs.コードフォント||"Consolas,monospace");
-  $("aside").classList.toggle("fold",!prefs.サイドバー固定);
+  sidebar.update(dark);
   document.querySelectorAll("[data-icon]").forEach(draw);
   document.querySelectorAll(".flake").forEach(e=>e.remove());
   if(motion()&&prefs.季節テーマ==="snow")for(let i=0;i<35;i++){
     const f=el("span","flake","❄");f.style.cssText="left:"+Math.random()*100+"%;--drift:"+Math.random()*70+"px;animation-duration:"+(7+Math.random()*11)+"s;animation-delay:-"+Math.random()*15+"s;opacity:"+Math.random();body.append(f)
   }
-  if(page)track($("nav"),nav[page]);
+
 }
 function anchor(op){
   const r=$("#logo").getBoundingClientRect(),scale=devicePixelRatio;
@@ -528,9 +551,11 @@ async function persist(patch){
     const transition=document.startViewTransition(theme);
     await transition.ready;
     const origin=$("#utilities button:nth-child(2)").getBoundingClientRect();
-    const center=(origin.x+18)+"px "+(origin.y+18)+"px";
-    document.documentElement.animate({clipPath:["circle(0 at "+center+")","circle(150vmax at "+center+")"]},
-      {duration:450,easing:"cubic-bezier(.3,0,.2,1)",pseudoElement:"::view-transition-new(root)"});
+    const x=origin.x+origin.width/2,y=origin.y+origin.height/2;
+    const radius=Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y));
+    document.documentElement.animate(Array.from({length:31},(_,i)=>({
+      clipPath:"circle("+radius*(1-(1-i/30)**3)+"px at "+x+"px "+y+"px)"
+    })),{duration:480,pseudoElement:"::view-transition-new(root)"});
     await transition.finished;
   }else theme();
 }
@@ -541,7 +566,7 @@ function openPage(key,push=true){
     pages[key]=el("section","",factory());$("#pages").append(pages[key]);
   }
   for(const k in pages)pages[k].hidden=k!==key;
-  page=key;track($("nav"),nav[key]);enter(pages[key]);
+  page=key;sidebar.selectPage(key);
   $("h1").replaceChildren(icon(names[key][1]),key==="extract"?"Officeファイル抽出":names[key][0]);
   if(!active)status("準備完了");
 }
@@ -560,20 +585,7 @@ window.addEventListener("keydown",e=>{
 async function boot(){
   init=await call("init");prefs=init.settings;
   $(".cancel").onclick=()=>{post("cancel");status("中止を要求しました…")};
-  const n=$("nav");n.append(el("i","track"));
-  $(".brand").append(ib("thumbtack","サイドバーを固定",()=>persist({サイドバー固定:!prefs.サイドバー固定})));
-  function link(name,key,fn,beta=false){const b=btn(icon(key),fn,"nav");b.title=name;b.append(el("span","",name));if(beta)b.append(el("small","","BETA"));return b}
-  for(const [key,[label,symbol]] of Object.entries(names)){
-    const b=nav[key]=link(label,symbol,()=>openPage(key),["search","git","sql"].includes(key));
-    b.draggable=true;b.ondragstart=e=>e.dataTransfer.setData("text/dive",key);b.ondragover=e=>e.preventDefault();
-    b.ondrop=e=>{const from=nav[e.dataTransfer.getData("text/dive")];if(from&&from!==b){const positions=new Map(Array.from(n.querySelectorAll("button"),item=>[item,item.offsetTop]));
-      n.insertBefore(from,from.offsetTop<b.offsetTop?b.nextSibling:b);track(n,nav[page]);
-      positions.forEach((y,item)=>animate(item,[{transform:"translateY("+(y-item.offsetTop)+"px)"},{transform:"none"}]))}};
-    n.append(b);
-  }
-  $("#utilities").append(link("設定","gear",settings),link("外観切替","sun",()=>persist({外観:body.classList.contains("dark")?"light":"dark"})),
-    link("使い方・CLI","circle-question",()=>modal("使い方・CLI",stack(title("DIVE  "+init.version),muted("Development, Inspection & Versioning Environment"),viewer(init.help.join("\n"))))),
-    el("div","version","v"+init.version));
+  sidebar=makeSidebar();
   const bar=$("#actions");
   bar.append(ib("chevron-left","戻る",()=>{if(back.length){forward.push(page);openPage(back.pop(),false)}}),
     ib("chevron-right","進む",()=>{if(forward.length){back.push(page);openPage(forward.pop(),false)}}),
@@ -581,16 +593,26 @@ async function boot(){
     ib("minus","最小化",()=>post("min")),ib("window-maximize","最大化・元に戻す",()=>post("max")),
     ib("xmark","閉じて通知領域に格納",()=>post("hide")));
   bar.lastChild.classList.add("close");
-  for(const node of [$("header"),$(".brand")]){
+  for(const node of [$("header")]){
     node.onmousedown=e=>{if(!e.button&&!e.target.closest("button"))post("drag")};
     node.ondblclick=e=>{if(!e.target.closest("button"))post("max")};
   }
-  $(".version").append(btn("終了",()=>post("exit"),"ghost"));
+
   theme();openPage(init.start.page||"extract");
   if(init.start.paths||init.start.load)replay[page]?.(init.start);
   requestAnimationFrame(()=>anchor("ready"));
   if(init.warning&&await confirmAction("設定を復旧",init.warning+"\n元のファイルを退避して初期設定を作成しますか？")){
     prefs=await call("recover");theme()
   }
-  if(prefs.自動更新確認)call("update").then(v=>{if(v)toast("新しい版 v"+v+" を利用できます。")}).catch(fail)
+  let notified;
+  async function pollUpdate(){
+    if(!prefs.自動更新確認){notified=null;return}
+    if(active)return;
+    const version=await call("update");
+    if(version&&version!==notified&&prefs.自動更新確認){
+      notified=version;toast("新しい版 v"+version+" を利用できます。")
+    }
+  }
+  pollUpdate().catch(fail);
+  setInterval(()=>pollUpdate().catch(fail),3600000)
 }

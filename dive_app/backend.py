@@ -19,7 +19,9 @@ def encode(value):
 def document():
     root = Path(__file__).parent / "web"
     page = (root / "index.html").read_text("utf8")
-    for name in ("theme.css", "app.js", "settings.js", "tools.js"):
+    logo = (root.parent / "assets/DIVE.svg").read_text("utf8").strip()
+    page = page.replace("<!--logo-->", logo.replace('color="#0969DA"', 'id="logo"'))
+    for name in ("theme.css", "app.js", "sidebar.js", "settings.js", "tools.js"):
         page = page.replace("/*" + name + "*/", (root / name).read_text("utf8"))
     from .report_assets import asset
     for name in ("grid.css", "grid.js", "preview.js", "extract.js", "sql.js"):
@@ -44,6 +46,7 @@ class Session:
         self.cancel = threading.Event()
         self.objects = {}
         self.saved = set()
+        self.preview = None
         self.running_connections = self.settings.SQL接続
 
     def notify(self, message):
@@ -51,8 +54,8 @@ class Session:
             raise InterruptedError("処理を中止しました。")
         self.report(message)
 
-    def public(self):
-        return {k: v for k, v in asdict(self.settings).items() if type(v) in (bool, str, int)}
+    def public(self, settings=None):
+        return {k: v for k, v in asdict(settings or self.settings).items() if type(v) in (bool, str, int)}
 
     @staticmethod
     def write_history(page, records):
@@ -90,14 +93,15 @@ class Session:
             sub.settings, sub.cancel = self.settings, self.cancel
             return sub.handle({**d, "textScope": False})
         if op == "saveLog":
-            path = output(d) / datetime.now().strftime("DIVE_%Y%m%d_%H%M%S_%f.log")
+            from .paths import 出力ファイル名
+            path = output(d) / 出力ファイル名("実行ログ", self.settings.実行ログ名, ".txt")
             with path.open("x", encoding="utf-8-sig") as stream:
                 stream.write(d["text"])
             return path
         if op == "document":
             return document()
         if op == "init":
-            from . import classic, fontawesome, formats
+            from . import about_symbols, classic, fontawesome, formats
             from .cli import 引数解析器
             from .commands import コマンド解析器
             from .gui import syntax
@@ -115,7 +119,12 @@ class Session:
                         schemas=self.settings.SQLスキーマ候補 or SQL候補("SQLスキーマ候補"),
                         roles=self.settings.SQL権限ロール候補 if self.settings.SQL権限ロール候補 is not None
                         else SQL候補("SQL権限ロール候補"), languages=list(syntax.言語一覧), light=syntax.ライト, dark=syntax.ダーク,
+                        themes=preferences.テーマ一覧, seasons=preferences.季節テーマ一覧,
                         version=__version__, settings=self.public(), servers=labels, modes=list(swap.Mode),
+                        about=about_symbols.記号,
+                        sidebar={key: fontawesome.svg(key) for key in (
+                            "file-lines", "clone", "magnifying-glass", "code-branch", "database",
+                            "gear", "sun", "moon", "circle-question", "thumbtack", "chevron-right")},
                         icons=fontawesome.paths(), classic=classic.図形, colors=classic.色,
                         extensions=formats.アプリ別拡張子, start=json.loads(os.getenv("DIVE_OPEN") or "{}"),
                         help=[parser.format_help()] + [x.format_help() for x in parser._subparsers._group_actions[0].choices.values()])
@@ -124,40 +133,37 @@ class Session:
                 preferences.設定を復旧(再作成=True)
                 self.settings, self.warning = preferences.設定を診断()
             return self.public()
-        if op == "settingsExport":
-            path = output(d) / preferences.個人設定名(self.settings.設定ファイル名)
-            if path.exists():
-                raise ValueError("同じ名前の設定ファイルが既にあります。")
-            preferences.個人設定を書き出す(path, self.settings, history=history.history_data(self.settings)
-                                     if d.get("history") else None)
-            return path
         if op == "settingsImport":
-            value, _, recent = preferences.個人設定を読み込む(d["path"], self.settings, with_history=True)
-            if d.get("history") and isinstance(recent, dict):
-                for page in history.PAGES:
-                    if page in recent:
-                        records = history.valid_records(page, recent[page])[:value.履歴件数]
-                        self.write_history(page, records)
-            preferences.設定を保存(value)
-            self.settings = value
-            return self.public()
+            value, startup, recent = preferences.個人設定を読み込む(d["path"], self.settings, with_history=True)
+            self.preview = value, recent
+            return dict(settings=self.public(value), startup=startup, history=bool(recent))
+        if op == "discardImport":
+            self.preview = None
+            return
+        base, recent = self.preview if d.get("imported") and self.preview else (self.settings, None)
         if op == "connections":
-            from .sql.config import SQL候補, SQL設定
+            from .sql.config import SQL候補
             if d.get("defaults"):
-                return dict(servers=[{k: v for k, v in asdict(server).items() if k != "保護値"}
-                                     for server in SQL設定()[0]], schemas=SQL候補("SQLスキーマ候補"),
-                            roles=SQL候補("SQL権限ロール候補"))
+                base = preferences.GUI設定()
             return dict(servers=[{k: v for k, v in asdict(server).items() if k != "保護値"}
-                                 for server in self.saved_connections()],
-                        schemas=self.settings.SQLスキーマ候補 or SQL候補("SQLスキーマ候補"),
-                        roles=self.settings.SQL権限ロール候補 if self.settings.SQL権限ロール候補 is not None
+                                 for server in self.saved_connections(base)],
+                        schemas=base.SQLスキーマ候補 or SQL候補("SQLスキーマ候補"),
+                        roles=base.SQL権限ロール候補 if base.SQL権限ロール候補 is not None
                         else SQL候補("SQL権限ロール候補"))
-        if op == "settings":
+        if op in ("settings", "settingsExport"):
+            from .paths import 結果フォルダ名
+
             valid = self.public()
-            opts = {k: v for k, v in d["settings"].items() if k in valid and type(valid[k]) is type(v)}
+            opts = {k: v for k, v in d.get("settings", {}).items() if k in valid and type(valid[k]) is type(v)}
+            for key in preferences.既定名.keys() & opts.keys():
+                opts[key] = opts[key].strip() or preferences.既定名[key]
+                try:
+                    結果フォルダ名("example.xlsm", opts[key])
+                except ValueError:
+                    raise ValueError(f"{key}のタグと波括弧を確認してください。") from None
             if "connections" in d:
                 from .sql import config
-                old = {s.接続名: s for s in self.saved_connections()}
+                old = {s.接続名: s for s in self.saved_connections(base)}
                 edited = d["connections"]
                 for server in edited["servers"]:
                     secret = server.pop("password", "")
@@ -173,9 +179,29 @@ class Session:
                     server["保護値"] = protected
                 config.接続一覧(edited["servers"])
                 opts.update(SQL接続=edited["servers"], SQLスキーマ候補=edited["schemas"], SQL権限ロール候補=edited["roles"])
-            value = preferences.設定を変換(opts, self.settings)
+            value = preferences.設定を変換(opts, base)
+            if op == "settingsExport":
+                path = output(d) / preferences.個人設定名(value.設定ファイル名)
+                if path.exists():
+                    raise ValueError("同じ名前の設定ファイルが既にあります。")
+                preferences.個人設定を書き出す(path, value, d.get("startup"),
+                                         history=history.history_data(value) if d.get("history") else None)
+                return path
+            trim = value.履歴件数 < self.settings.履歴件数 or value.履歴日数 < self.settings.履歴日数
             preferences.設定を保存(value)
             self.settings = value
+            if d.get("imported"):
+                self.preview = None
+            if trim or isinstance(recent, dict):
+                stored = history.history_data(value)
+                for page in history.PAGES:
+                    rows = stored.get(page, [])
+                    if isinstance(recent, dict):
+                        rows += history.valid_records(page, recent.get(page, []))
+                    if rows or page in stored:
+                        rows.sort(key=lambda r: r["time"], reverse=True)
+                        unique = {json.dumps(row, sort_keys=True): row for row in rows}
+                        self.write_history(page, list(unique.values())[:value.履歴件数])
             return self.public()
         if op == "startup":
             from .gui import startup
@@ -191,6 +217,13 @@ class Session:
             if path.is_dir() or path.suffix.lower() == ".html":
                 os.startfile(path)
             return None
+        if op == "releaseDate":
+            from . import release
+            from .paths import 日本時間
+
+            root, _ = release.リリース設定を読む()
+            seconds = release.現在版の日時(root, self.cancel)
+            return datetime.fromtimestamp(int(seconds), 日本時間).strftime("%Y/%m/%d %H:%M") if seconds else "未確認"
         if op == "update":
             from . import release
             root, _ = release.リリース設定を読む()
@@ -285,9 +318,10 @@ class Session:
             return self.extract(d)
         return self.compare(d)
 
-    def saved_connections(self):
+    def saved_connections(self, settings=None):
         from .sql import config
-        return config.接続一覧(self.settings.SQL接続) if self.settings.SQL接続 else config.SQL設定()[0]
+        servers = (settings or self.settings).SQL接続
+        return config.接続一覧(servers) if servers else config.SQL設定()[0]
 
     def servers(self):
         from .sql import config
