@@ -35,6 +35,18 @@ internal sealed class HostWindow : FlatWindow
         OpeningAnimation.Place(this);
     }
 
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        TaskbarIdentity.Apply(Handle, Application.ExecutablePath);
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        TaskbarIdentity.Apply(Handle, null);
+        base.OnHandleDestroyed(e);
+    }
+
     protected override CreateParams CreateParams
     {
         get
