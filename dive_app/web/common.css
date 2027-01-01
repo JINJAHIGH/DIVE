@@ -1,0 +1,87 @@
+/* Python 版の共通操作。設定ナビゲーションは hub 側で独立して定義する。 */
+header{min-height:56px}
+header h1{min-width:0;overflow:hidden}
+header h1 span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+header h1 small{font:600 11px "Segoe UI";color:var(--dim);letter-spacing:.04em}
+#actions{flex:none;gap:6px;flex-wrap:nowrap}
+#actions button{width:32px;height:32px;min-height:0;padding:0}
+.narrow #actions{gap:2px}
+.narrow #actions button{height:26px;width:26px}
+.narrow h1{font-size:19px}
+#sidebar :is(nav:not(.dragging),#utilities) .nav:not(.active,.overlap):active{background:color-mix(in srgb,currentColor 10%,transparent)}
+.bar .track{transition:transform .25s cubic-bezier(.215,.61,.355,1),width .25s cubic-bezier(.215,.61,.355,1)}
+button.primary:enabled:hover{filter:none;background:var(--strong)}
+.dark button.primary{color:#101a27}
+.list button.active{border-color:var(--selectionLine)}
+
+dialog.confirm{width:min(620px,92vw);padding:26px;animation:confirmIn .19s ease-out}
+dialog.confirm.leaving{animation:confirmIn .14s reverse ease-out both}
+dialog.confirm::backdrop{backdrop-filter:blur(10px);background:#10182752}
+dialog.confirm pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;max-height:48vh;margin:6px 0}
+dialog.confirm .warning{color:var(--dim);white-space:pre-line}
+@keyframes confirmIn{from{translate:0 18px;opacity:0}}
+dialog.guide{width:min(820px,92vw);height:min(650px,90vh);overflow:hidden}
+.guide>.stack{height:100%}
+.guideBody{display:block;padding:22px;user-select:text}
+.guideBody img{max-width:100%;height:auto}
+.guideBody :is(td,th){border:1px solid var(--line);white-space:normal}
+.guideBody a{color:var(--a)}
+.guideBody th{background:var(--hover);position:static}
+.hintBox{position:fixed;z-index:200;max-width:min(440px,75vw);max-height:50vh;overflow:hidden;pointer-events:none;background:var(--paper);border:1px solid var(--line);box-shadow:var(--shadow);border-radius:6px;padding:5px 9px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.93em}
+.helpTip.ghost{padding:0 3px;min-height:20px;color:var(--dim)}
+@supports (appearance:base-select){
+  select:not([multiple],[size]),select:not([multiple],[size])::picker(select){appearance:base-select}
+  select::picker(select){color:var(--text);background:var(--paper);border-radius:7px;border:1px solid var(--line);box-shadow:var(--shadow);transition:opacity .175s;opacity:1;max-height:45vh}
+  @starting-style{select:open::picker(select){opacity:0}}
+  option{padding:4px 9px}
+  option:checked,option:hover{background:var(--hover)}
+}
+input[type=checkbox]:not(.switch){position:relative;transition:background-color .36s,border-color .36s}
+input[type=checkbox]:not(.switch)::after{content:"";display:block;position:absolute;inset:0;background:white;transform:none;border:0;width:auto;height:auto;animation:none;clip-path:polygon(16% 49%,25% 40%,42% 57%,76% 20%,85% 29%,42% 77%);mask:linear-gradient(black,black) no-repeat left center/0 100%;transition:mask-size .36s cubic-bezier(.645,.045,.355,1)}
+input[type=checkbox]:not(.switch):is(:checked,:indeterminate)::after{mask-size:100% 100%}
+input[type=checkbox]:not(.switch):indeterminate{background:var(--a);border-color:var(--a)}
+input[type=checkbox]:not(.switch):indeterminate::after{clip-path:inset(42% 18%)}
+.dark input[type=checkbox]:not(.switch)::after{background:#12223a}
+input.switch[type=checkbox]{width:38px;height:20px;padding:2px}
+input.switch[type=checkbox]::after{height:16px;width:17px;border-radius:10px;transition:transform .225s cubic-bezier(.215,.61,.355,1),width .225s cubic-bezier(.215,.61,.355,1)}
+input.switch[type=checkbox]:checked::after{transform:translateX(17px)}
+input.switch[type=checkbox]:active::after{width:21px}
+input.switch[type=checkbox]:checked:active::after{transform:translateX(13px)}
+footer progress{width:96px;height:10px;flex:none;accent-color:var(--a)}
+body:not(.busy) footer progress{display:none}
+body.busy:not(.still) #status{color:transparent;background:linear-gradient(105deg,var(--text) 40%,var(--a) 49%,var(--text) 58%) right center/220% 100% text;animation:shimmer 1.6s steps(80) infinite}
+@keyframes shimmer{to{background-position:left center}}
+
+#toast{position:fixed;bottom:40px;right:20px;display:flex;flex-direction:column;gap:9px;max-width:min(430px,78vw);max-height:80vh;pointer-events:none;z-index:100}
+.note{--tone:var(--a);color:var(--text);background:var(--paper);padding:10px 16px;border-radius:10px;user-select:text;overflow:auto;border:1px solid var(--line)}
+.note.INFO{--tone:#1e9955}
+.note.WARNING{--tone:#cf8a11}
+.note.ERROR{--tone:#e44a4d}
+.note>.row:first-child{color:var(--tone);gap:7px}
+.note>.row:first-child button{color:var(--dim);padding:2px;min-height:22px}
+.note>.end{margin-top:8px;gap:6px;flex-wrap:wrap}
+.note>.end button{min-height:27px;padding:3px 9px}
+.noticeBody{font-size:.96em;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.5;margin-top:4px}
+#toast .note{pointer-events:auto;box-shadow:0 6px 26px #0f1d3824;width:min(395px,75vw);border-left:4px solid var(--tone)}
+.noticePanel{position:fixed;right:17px;top:57px;max-height:calc(100vh - 88px);width:min(440px,90vw);border:1px solid var(--line);box-shadow:0 8px 36px #05163426;background:var(--base);padding:16px;border-radius:var(--edge);z-index:90}
+.noticeList{overflow:auto;padding-right:4px}
+.noticeList>.stack{flex:none;gap:5px}
+
+.xp h1{background:linear-gradient(#5195ff,#0869f6 20%,#0954d6 80%,#02389e);color:white;border-radius:5px;padding:3px 9px}
+.xp h1 :is(svg,small){color:white}
+.xp :is(button,input,select,textarea){border-radius:4px}
+.xp button:not(.nav,.ghost,.bar button,.hubNav button){background:linear-gradient(#fff,#f2f1e8 80%,#d2ceb9);border:1px solid #33547d}
+.xp button:hover:enabled:not(.nav,.ghost,.bar button,.hubNav button){border-color:#ec9800;background:#fff7dd}
+.xp button.primary:enabled:not(.ghost){color:white;border:1px solid #287322;border-radius:6px;background:linear-gradient(#65b640,#359927 35%,#237220)}
+.xp button.primary:enabled:hover:not(.ghost){background:#388f29}
+.xp .bar{background:#f2f1e8;border:1px solid #99a8bc;border-radius:4px}
+.xp .bar .track{border-radius:3px;border-top:3px solid #ffad35}
+.xp footer,.xp th{background:#ece9d8}
+.xp .hintBox,.xp .railTip{background:#ffffe1;border-color:#333}
+.win7 h1{color:#003f78}
+.win7 button:not(.nav,.ghost,.bar button,.hubNav button){border-radius:4px;background:linear-gradient(white,#f2f5f8 49%,#e2e7ec 50%,#cfd9e4);border-color:#8196a8}
+.win7 button:hover:enabled:not(.nav,.ghost,.bar button,.hubNav button){border-color:#3c7fb1;background:#daf1ff}
+.win7 button.primary:enabled:not(.ghost){color:#00375e;border:1px solid #2879aa;background:linear-gradient(#f5fcff,#d4f1ff 49%,#a4daf8 50%,#bfeaff)}
+.win7 button.primary:enabled:hover:not(.ghost){background:#98dcff}
+.win7 th{background:#eaf3fc;color:#234e73;border-color:#c4d6e7}
+.win7 footer{background:#d4e6f6}

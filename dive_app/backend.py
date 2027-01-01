@@ -1,9 +1,11 @@
 """DIVE の WebView2 ホスト専用の処理窓口。画面操作・描画はホストで行う。"""
 import io
 import json
+import logging
 import os
 import re
 import threading
+import traceback
 from dataclasses import asdict, is_dataclass
 from datetime import datetime
 from pathlib import Path
@@ -21,7 +23,8 @@ def document():
     page = (root / "index.html").read_text("utf8")
     logo = (root.parent / "assets/DIVE.svg").read_text("utf8").strip()
     page = page.replace("<!--logo-->", logo.replace('color="#0969DA"', 'id="logo"'))
-    for name in ("theme.css", "app.js", "sidebar.js", "settings.js", "tools.js"):
+    for name in ("theme.css", "app.js", "sidebar.js", "settings.js", "tools.js", "common.js", "common.css",
+                 "snow.js", "hub.css", "office.js", "office.css", "sqlgit.js", "sqlgit.css"):
         page = page.replace("/*" + name + "*/", (root / name).read_text("utf8"))
     from .report_assets import asset
     for name in ("grid.css", "grid.js", "preview.js", "extract.js", "sql.js"):
@@ -68,13 +71,13 @@ class Session:
     def recent(self, page, row=None):
         if page not in history.PAGES:
             raise ValueError("履歴の種類が不正です。")
-        if not self.settings.履歴を保存 and row != []:
-            return []
+        if not self.settings.履歴を保存 and row:
+            return self.recent(page)
         if row is not None:
             entries = []
             if row:
                 old = self.recent(page)
-                entries = [row] + [x for x in old if x["options"] != row["options"]]
+                entries = [row, *old]
             self.write_history(page, entries[:self.settings.履歴件数])
         return history.history_data(self.settings).get(page, [])
 
@@ -82,21 +85,30 @@ class Session:
         op = d["op"]
         if op == "clear":
             names = {"text": ("text_session",), "files": ("record", "diffs", "pair"),
-                     "extract": ("items", "files", "source"), "search": ("matches",)}
+                     "extract": ("items", "files", "source", "scan"), "search": ("matches",)}
             for key in names[d["group"]]:
                 vars(self).pop(key, None)
             return None
-        if d.get("textScope") and op in {"text", "diff", "pair", "findDiff", "annotate", "annotations", "parallel", "compareSave"}:
+        if d.get("textScope") and op in {"text", "diff", "pair", "findDiff", "annotate", "annotations", "parallel", "compareSave", "diffLayout"}:
             if not hasattr(self, "text_session"):
                 self.text_session = Session(self.report)
             sub = self.text_session
             sub.settings, sub.cancel = self.settings, self.cancel
             return sub.handle({**d, "textScope": False})
-        if op == "saveLog":
+        if op in ("saveLog", "logName"):
             from .paths import 出力ファイル名
-            path = output(d) / 出力ファイル名("実行ログ", self.settings.実行ログ名, ".txt")
-            with path.open("x", encoding="utf-8-sig") as stream:
-                stream.write(d["text"])
+            name = 出力ファイル名("実行ログ", self.settings.実行ログ名, ".txt")
+            if op == "logName":
+                return name
+            if d.get("path"):
+                path = Path(d["path"])
+                if not path.is_absolute() or path.suffix.lower() != ".txt":
+                    raise ValueError("TXT形式の保存先を指定してください。")
+                path.write_text(d["text"] + "\n", encoding="utf-8", newline="\n")
+            else:
+                path = output(d) / name
+                with path.open("x", encoding="utf-8-sig") as stream:
+                    stream.write(d["text"])
             return path
         if op == "document":
             return document()
@@ -128,80 +140,100 @@ class Session:
                         icons=fontawesome.paths(), classic=classic.図形, colors=classic.色,
                         extensions=formats.アプリ別拡張子, start=json.loads(os.getenv("DIVE_OPEN") or "{}"),
                         help=[parser.format_help()] + [x.format_help() for x in parser._subparsers._group_actions[0].choices.values()])
+        if op == "guide":
+            from base64 import b64encode
+
+            from .help_content import ガイド
+            html = ガイド
+            for file in (Path(__file__).parent / "assets/help").glob("*.png"):
+                uri = "data:image/png;base64," + b64encode(file.read_bytes()).decode("ascii")
+                html = html.replace(f'src="{file.name}"', f'src="{uri}"')
+            return html
+        if op == "settingsWarning":
+            _, self.warning = preferences.設定を診断()
+            return dict(warning=self.warning, path=str(preferences.設定パス))
         if op == "recover":
             if self.warning:
-                preferences.設定を復旧(再作成=True)
+                preferences.設定を復旧(再作成=d.get("recreate", True))
                 self.settings, self.warning = preferences.設定を診断()
             return self.public()
-        if op == "settingsImport":
-            value, startup, recent = preferences.個人設定を読み込む(d["path"], self.settings, with_history=True)
-            self.preview = value, recent
-            return dict(settings=self.public(value), startup=startup, history=bool(recent))
         if op == "discardImport":
             self.preview = None
             return
+        transfer_pages = ("extract", "compare", "search", "sql")
+        if op == "clearHistory":
+            for page in transfer_pages:
+                preferences.設定パス.with_name(f"recent-{page}.json").unlink(missing_ok=True)
+            return
         base, recent = self.preview if d.get("imported") and self.preview else (self.settings, None)
         if op == "connections":
+            from getpass import getuser
+
             from .sql.config import SQL候補
             if d.get("defaults"):
                 base = preferences.GUI設定()
-            return dict(servers=[{k: v for k, v in asdict(server).items() if k != "保護値"}
+            return dict(servers=[{**{k: v for k, v in asdict(server).items() if k != "保護値"},
+                                  "hasPassword": bool(server.保護値)}
                                  for server in self.saved_connections(base)],
+                        usesDefaults=base.SQL接続 is None, suggestedAccount="OAD\\" + getuser(),
                         schemas=base.SQLスキーマ候補 or SQL候補("SQLスキーマ候補"),
                         roles=base.SQL権限ロール候補 if base.SQL権限ロール候補 is not None
                         else SQL候補("SQL権限ロール候補"))
-        if op in ("settings", "settingsExport"):
-            from .paths import 結果フォルダ名
-
-            valid = self.public()
-            opts = {k: v for k, v in d.get("settings", {}).items() if k in valid and type(valid[k]) is type(v)}
-            for key in preferences.既定名.keys() & opts.keys():
-                opts[key] = opts[key].strip() or preferences.既定名[key]
-                try:
-                    結果フォルダ名("example.xlsm", opts[key])
-                except ValueError:
-                    raise ValueError(f"{key}のタグと波括弧を確認してください。") from None
-            if "connections" in d:
-                from .sql import config
-                old = {s.接続名: s for s in self.saved_connections(base)}
-                edited = d["connections"]
-                for server in edited["servers"]:
-                    secret = server.pop("password", "")
-                    prev = old.get(server["接続名"])
-                    protected = ""
-                    if server["認証"] == "SQL":
-                        if secret:
-                            protected = config.保護(secret)
-                        elif prev and prev.server == server["server"] and prev.ユーザー == server["ユーザー"]:
-                            protected = prev.保護値
-                        if not protected:
-                            raise ValueError("SQL認証のパスワードを入力してください。")
-                    server["保護値"] = protected
-                config.接続一覧(edited["servers"])
-                opts.update(SQL接続=edited["servers"], SQLスキーマ候補=edited["schemas"], SQL権限ロール候補=edited["roles"])
-            value = preferences.設定を変換(opts, base)
+        if op in ("settings", "settingsImport", "settingsExport", "settingsExportName"):
+            value = self.settings_draft(d, base)
+            if op == "settingsImport":
+                value, startup, recent = preferences.個人設定を読み込む(d["path"], value, with_history=True)
+                if isinstance(recent, dict):
+                    recent = {k: v for k, v in recent.items() if k in transfer_pages}
+                self.preview = value, recent
+                return dict(settings=self.public(value), startup=startup, history=bool(recent))
+            if op == "settingsExportName":
+                return preferences.個人設定名(value.設定ファイル名)
             if op == "settingsExport":
-                path = output(d) / preferences.個人設定名(value.設定ファイル名)
-                if path.exists():
-                    raise ValueError("同じ名前の設定ファイルが既にあります。")
-                preferences.個人設定を書き出す(path, value, d.get("startup"),
-                                         history=history.history_data(value) if d.get("history") else None)
+                if d.get("path"):
+                    path = Path(d["path"])
+                    if not path.is_absolute() or path.suffix.lower() != ".json":
+                        raise ValueError("JSON形式の保存先を指定してください。")
+                else:
+                    path = output(d) / preferences.個人設定名(value.設定ファイル名)
+                    if path.exists():
+                        raise ValueError("同じ名前の設定ファイルが既にあります。")
+                records = None
+                if d.get("history"):
+                    records = {k: v for k, v in history.history_data(value).items() if k in transfer_pages}
+                preferences.個人設定を書き出す(path, value, d.get("startup"), history=records)
                 return path
             trim = value.履歴件数 < self.settings.履歴件数 or value.履歴日数 < self.settings.履歴日数
             preferences.設定を保存(value)
+            if isinstance(d.get("startup"), bool):
+                from subprocess import SubprocessError
+
+                from .gui.startup import 自動起動の登録を書き込む
+                try:
+                    if d["startup"] != d.get("originalStartup"):
+                        自動起動の登録を書き込む(d["startup"])
+                    elif d["startup"]:
+                        自動起動の登録を書き込む(True, 更新のみ=True)
+                except (OSError, SubprocessError, ValueError) as error:
+                    try:
+                        preferences.設定を保存(self.settings)
+                    except OSError as rollback:
+                        raise OSError(f"自動起動設定の保存に失敗し、他の設定を元に戻せませんでした。{rollback}") from error
+                    raise OSError(f"Windowsの自動起動設定を保存できませんでした。{error}") from error
             self.settings = value
+            self.running_connections = value.SQL接続
             if d.get("imported"):
                 self.preview = None
             if trim or isinstance(recent, dict):
                 stored = history.history_data(value)
-                for page in history.PAGES:
+                for page in history.PAGES if trim else transfer_pages:
                     rows = stored.get(page, [])
                     if isinstance(recent, dict):
                         rows += history.valid_records(page, recent.get(page, []))
-                    if rows or page in stored:
                         rows.sort(key=lambda r: r["time"], reverse=True)
-                        unique = {json.dumps(row, sort_keys=True): row for row in rows}
-                        self.write_history(page, list(unique.values())[:value.履歴件数])
+                        rows = list({json.dumps(row, sort_keys=True): row for row in rows}.values())
+                    if rows or page in stored:
+                        self.write_history(page, rows[:value.履歴件数])
             return self.public()
         if op == "startup":
             from .gui import startup
@@ -210,11 +242,16 @@ class Session:
             return startup.自動起動の登録を読む()
         if op == "history":
             return self.recent(d["page"], d.get("record"))
-        if op == "openSaved":
+        if op in ("openSaved", "folder"):
+            from .gui.explorer import フォルダを表示
             path = Path(d["path"])
-            if path not in self.saved:
+            if op == "openSaved" and path not in self.saved:
                 raise ValueError("今回出力したファイルまたはフォルダを指定してください。")
-            if path.is_dir() or path.suffix.lower() == ".html":
+            if d["path"] and path.is_dir():
+                フォルダを表示(path.resolve())
+            elif op == "folder":
+                raise ValueError("フォルダが見つかりません。")
+            elif path.suffix.lower() == ".html":
                 os.startfile(path)
             return None
         if op == "releaseDate":
@@ -227,7 +264,9 @@ class Session:
         if op == "update":
             from . import release
             root, _ = release.リリース設定を読む()
-            latest = release.配布状況(root)[1] if root else None
+            if not root and d.get("manual"):
+                raise ValueError("リリース先が設定されていません。")
+            latest = release.配布状況(root, self.cancel)[1] if root else None
             return latest.バージョン if latest else ""
         if op == "git":
             from .workspace import git
@@ -235,14 +274,12 @@ class Session:
         if op == "sql":
             from .workspace import sql
             return sql(self, d)
+        if op == "pathLocation":
+            from .office import location
+            return location(d["text"], d.get("position"))
         if op == "search":
-            from types import SimpleNamespace
-
-            from .commands import 検索
-            options = SimpleNamespace(paths=lines(d["paths"]), query=d["keyword"], kind=d["kind"],
-                                      output=output(d), recursive=d["recursive"], exclude_dir=lines(d["dirs"]),
-                                      exclude_file=lines(d["exclude"]), tsv=None, group_by_type=d["split"], debug_log=d["log"])
-            _, result = 検索(options, self.notify)
+            from .office import search
+            result = search(d, self.settings, output(d), self.notify, lines)
             self.matches = result["matches"]
             return result
         if op == "tsv":
@@ -263,16 +300,34 @@ class Session:
             hits = []
             if op == "findDiff":
                 files = list(self.diffs.values())
-                groups = ((i, (r[3] for r in files[i].行を列挙())) for i in d["visible"])
+                side = {"old": "追加", "new": "削除"}.get(d.get("side"))
+                groups = ((i, (r[3] if r[0] != side else None for r in files[i].行を列挙())) for i in d["visible"])
             else:
-                groups = (((i, j, str(path)), text.splitlines()) for i, files in enumerate(self.files)
-                          for j, (path, text) in enumerate(files))
+                def documents():
+                    for i, item in enumerate(self.items):
+                        if d.get("item", i) != i:
+                            continue
+                        for j, path in enumerate(item.view.保存ファイル):
+                            if d.get("index", j) != j:
+                                continue
+                            if self.cancel.is_set():
+                                raise InterruptedError("検索を中止しました。")
+                            try:
+                                text = self.extract_text(item, path, preview=d.get("positions", False))
+                                if d.get("positions"):
+                                    text = text["body"]
+                            except (OSError, ValueError, KeyError):
+                                continue
+                            yield (i, j, path.as_posix()), text.split("\n")
+                groups = documents()
             for key, rows in groups:
                 for n, line in enumerate(rows, 1):
-                    if rx.search(line):
+                    if line is None:
+                        continue
+                    if d.get("positions"):
+                        hits.extend((key, n, line, m.start(), m.end()) for m in rx.finditer(line) if m.end() > m.start())
+                    elif rx.search(line):
                         hits.append((key, n, line))
-                        if len(hits) == 500:
-                            return hits
             return hits
         if op == "sqlDiff":
             from .diff_rows import 差分項目
@@ -294,29 +349,70 @@ class Session:
                 spans = []
             return dict(language=language, spans=spans)
         if op == "textFiles":
-            from tempfile import TemporaryDirectory
-
-            from .gui.syntax import 言語の拡張子
-            from .output import テキストを保存
-            from .paths import 出力ファイル名
-            folder = output(d)
-            ext = 言語の拡張子(d["language"])
-            names = [出力ファイル名(key, getattr(self.settings, "テキスト"+key+"名"), ext) for key in ("変更前", "変更後")]
-            if Path(names[0]) == Path(names[1]):
-                raise ValueError("変更前と変更後の出力名を分けてください。")
-            with TemporaryDirectory(dir=folder) as temp:
-                for name, text in zip(names, (d["before"], d["after"])):
-                    if (folder/name).exists():
-                        raise ValueError(f"{name} は既に存在します。別の保存先を選んでください。")
-                    テキストを保存(Path(temp)/name, text)
-                for name in names:
-                    (Path(temp)/name).rename(folder/name)
-            return folder
+            from .office import text_files
+            return text_files(self.settings, output(d), d)
         if op == "contents":
-            return {k.as_posix(): v for k, v in self.files[d["item"]]}
-        if op in ("extract", "extractLoad", "extractSave", "file"):
+            item = self.items[d["item"]]
+            scope = d.get("scope")
+            metadata = {"入力情報.json", "プロジェクト情報.json", "モジュール一覧.json", "参照設定.json",
+                        "条件付きコンパイル引数.json", "保護情報.json", "名前定義一覧.json", "シート一覧.json"}
+            return {path.as_posix(): self.extract_text(item, path)
+                    for path in item.view.保存ファイル
+                    if scope is None or (scope == "metadata" and path.name in metadata)
+                    or (scope == "sheets" and path.name in {"セル.jsonl", "範囲.jsonl"})}
+        if op in ("extract", "extractLoad", "extractSave", "file", "scanExtract", "extractTypes"):
             return self.extract(d)
         return self.compare(d)
+
+    def settings_draft(self, d, base):
+        """編集中の値を検証してから、保存・引き継ぎで共通の設定を組み立てる。"""
+        from dataclasses import replace
+
+        from .paths import 結果フォルダ名
+
+        valid = self.public()
+        opts = {k: v for k, v in d.get("settings", {}).items() if k in valid and type(valid[k]) is type(v)}
+        if "保存先" in opts:
+            opts["保存先"] = opts["保存先"].strip().strip('"')
+        for key, initial in preferences.既定名.items():
+            if key not in opts:
+                continue
+            opts[key] = opts[key].strip() or initial
+            try:
+                結果フォルダ名("example.xlsm", opts[key])
+            except ValueError:
+                raise ValueError(f"{key}のタグと波括弧を確認してください。") from None
+        if "connections" not in d:
+            return preferences.設定を変換(opts, base)
+
+        from .sql import config
+        edited = d["connections"]
+        old = {s.接続名: s for s in self.saved_connections(base)}
+        servers = []
+        for raw in edited["servers"]:
+            server = {k: v for k, v in raw.items() if k not in ("password", "hasPassword", "保護値")}
+            for key in ("表示名", "server", "ユーザー"):
+                server[key] = server[key].strip()
+            prev = old.get(server["接続名"])
+            protected = ""
+            if server["認証"] == "SQL":
+                if raw.get("password"):
+                    protected = config.保護(raw["password"])
+                elif prev and prev.server == server["server"] and prev.ユーザー == server["ユーザー"]:
+                    protected = prev.保護値
+                if not protected:
+                    raise ValueError("SQL認証のパスワードを入力してください。")
+            else:
+                server["ユーザー"] = ""
+            server["保護値"] = protected
+            servers.append(server)
+        config.接続一覧(servers)
+        opts["SQLスキーマ候補"] = list(dict.fromkeys(x.strip() for x in edited["schemas"] if x.strip()))
+        opts["SQL権限ロール候補"] = edited["roles"]
+        value = preferences.設定を変換(opts, base)
+        if edited.get("usesDefaults") and servers == [asdict(s) for s in config.SQL設定()[0]]:
+            servers = None
+        return replace(value, SQL接続=servers)
 
     def saved_connections(self, settings=None):
         from .sql import config
@@ -330,33 +426,82 @@ class Session:
             servers = config.接続一覧(self.running_connections)
         return servers, limit
 
+    @staticmethod
+    def extract_text(item, path, preview=False):
+        from .gui.results import 保存パスを取得
+
+        limit = 262_144
+        view = item.view
+        if view.閲覧内容 is not None:
+            text = view.閲覧内容[path]
+        else:
+            with 保存パスを取得(view.フォルダ, path).open(encoding="utf-8-sig") as stream:
+                text = stream.read(limit + 1 if preview else -1)
+        if not preview:
+            return text
+        body = text[:limit].replace("\r\n", "\n").replace("\r", "\n").replace("\u2028", "\n").replace("\u2029", "\n")
+        return dict(body=body, limited=len(text) > limit)
+
     def extract(self, d):
         from .gui import extraction
         op = d["op"]
+        from .paths import HTML出力名, 結果フォルダ名
         if op == "file":
-            return self.files[d["item"]][d["index"]][1]
+            item = self.items[d["item"]]
+            path = item.view.保存ファイル[d["index"]]
+            return self.extract_text(item, path, preview=d.get("preview", False))
         if op == "extractSave":
             items = [self.items[d["item"]]] if "item" in d else self.items
-            return extraction.export(output(d), items, self.source, self.settings, d["html"], d["split"], d["log"])
-        if not lines(d["paths"]):
-            raise ValueError("対象を指定してください。")
-        root = Path(lines(d["paths"])[0])
+            name = items[0].name if len(items) == 1 else self.source.stem
+            return extraction.export(output(d), items, name, self.settings, d["html"], d["split"], d["log"])
+        values = lines(d["paths"])
+        if op == "extractTypes":
+            from .file_compare import フォルダ内のファイル
+            found = set()
+            for value in values:
+                path = Path(value)
+                try:
+                    if path.is_dir():
+                        found.update(p.suffix.lower() for p in フォルダ内のファイル(path))
+                    elif path.is_file():
+                        found.add(path.suffix.lower())
+                except OSError:
+                    continue
+            return list(found)
+        if len(values) != 1:
+            raise ValueError("対象を1件だけ指定してください。")
+        root = Path(values[0])
+        if op == "scanExtract":
+            if not root.exists():
+                raise ValueError("指定されたファイルまたはフォルダは存在しません。")
+            direct, children = extraction.scan(root) if root.is_dir() else ([root], [])
+            self.scan = root, direct, children
+            return dict(folder=root.is_dir(), direct=len(direct), nested=len(children))
         warnings = []
         if op == "extractLoad":
             items = extraction.load(root)
         else:
             paths = [root]
-            if root.is_dir():
+            if d.get("scanned"):
+                if not getattr(self, "scan", None) or self.scan[0] != root:
+                    raise ValueError("対象が変わりました。もう一度実行してください。")
+                _, paths, children = self.scan
+                del self.scan
+                if d.get("recursive"):
+                    paths += children
+            elif root.is_dir():
                 paths, children = extraction.scan(root)
-                if d["recursive"]:
+                if d.get("recursive"):
                     paths += children
             items, warnings = extraction.extract(paths, d["sheets"], self.notify, root)
         if not items:
             raise ValueError("\n".join(warnings) or "抽出できるファイルがありません。")
-        files = [list(item.files().items()) for item in items]
-        self.items, self.files, self.source = items, files, root
-        return dict(files=[dict(name=i.label or i.name, paths=[str(k) for k, _ in f]) for i, f in zip(items, files)],
-                    warnings=warnings)
+        self.items, self.source = items, root
+        name = items[0].name if len(items) == 1 else root.stem
+        return dict(files=[dict(name=i.label or i.name, paths=[str(k) for k in i.view.保存ファイル]) for i in items],
+                    office=bool(items[0].log), fallback=root.parent, warnings=warnings,
+                    htmlName=HTML出力名(name, self.settings.抽出HTML名), outputName=結果フォルダ名(name, self.settings.出力フォルダ名),
+                    failed=all(i.view.入力.get("取得状態") == "失敗" for i in items))
 
     def move_notes(self, record, d):
         from dataclasses import replace
@@ -396,7 +541,16 @@ class Session:
                 record.コメント[pos] = note
 
     def compare(self, d):
-        from . import batch, comparison_export, comparison_import, comparison_store, diff_rows, file_compare
+        from . import (
+            batch,
+            comparison_export,
+            comparison_import,
+            comparison_store,
+            diff_rows,
+            file_compare,
+            office,
+        )
+
         op = d["op"]
         if op == "compare":
             self.partial = d.get("partial", False)
@@ -405,7 +559,8 @@ class Session:
         elif op == "text":
             items = [batch.抽出項目(Path(name), None, "成功", "", {Path("テキスト比較"): d[key]}, {})
                      for name, key in (("変更前", "before"), ("変更後", "after"))]
-            record = comparison_store.比較記録(None, None, "テキスト比較", items)
+            record = comparison_store.比較記録(None, comparison_store.比較日時を取得(), "テキスト比較", items,
+                                            テキスト言語=d.get("language"))
             if d.get("continueText") and getattr(self, "text_record", None) is not None:
                 self.move_notes(record, d)
             self.partial = False
@@ -417,11 +572,7 @@ class Session:
             self.record = comparison_import.比較HTMLを読む(path) if path.is_file() else comparison_store.比較記録を読む(path)
         elif op == "compareSave":
             if d["html"]:
-                visible = None
-                if "visible" in d:
-                    selected = set(d["visible"])
-                    visible = {k: v for i, (k, v) in enumerate(self.diffs.items()) if i in selected}
-                return comparison_export.export_html(output(d), self.settings, self.record, self.pair, True, None, visible)
+                return office.save_html(self, d, output(d))
             return comparison_export.export_folder(output(d), self.settings, self.record, d["split"], d["log"])
         elif op in ("annotations", "annotate", "parallel"):
             from dataclasses import replace
@@ -460,14 +611,17 @@ class Session:
                 note = replace(old, text=text, updated_at=now, updated_by=user) if old else comparison_store.行コメント(text, user, now)
                 comparison_store.コメントを更新(self.record, pos, note if text else None, old)
             return [dict(pos=asdict(k), note=asdict(v)) for k, v in self.record.ファイルのコメント(*self.pair, path).items()]
+        elif op == "diffLayout":
+            if "rows" in d:
+                return office.layout(d["rows"])
+            item = list(self.diffs.values())[d["index"]]
+            return office.layout(list(item.行を列挙()), item)
         elif op == "diff":
             item = list(self.diffs.values())[d["index"]]
             return list(item.行を列挙())
         elif op != "pair":
             raise ValueError("未対応の操作です。")
-        self.pair = tuple(d.get("pair", [0, 1]))
-        if len(set(self.pair)) != 2:
-            raise ValueError("異なる2件を指定してください。")
+        self.pair = office.compare_pair(self.record, d.get("pair"), op == "compare")
         if self.partial:
             from .folder_match import 対応を設定
 
@@ -484,14 +638,11 @@ class Session:
                 対応を設定(self.record, *self.pair, choose)
             except NeedMatch as exc:
                 return dict(match=exc.args, pair=self.pair)
-        from .comparison_sources import 元ファイルの一覧
         self.diffs = diff_rows.差分一覧を取得(self.record, *self.pair)
-        sources = 元ファイルの一覧(self.diffs, *(self.record.結果[i] for i in self.pair),
-                             self.record.モード, self.record.ファイル対応.get(self.pair))
-        return dict(files=[str(i.パス) for i in self.record.結果],
-                    notices=[i.診断 for i in self.record.結果 if i.診断],
-                    sources=[[str(p), date.isoformat() if date else None, size] for (_, p), date, size in sources.values()],
-                    diffs=[[str(k), v.状態] for k, v in self.diffs.items()])
+        result = office.summary(self.record, self.pair, self.diffs, self.settings)
+        result["notes"] = [[dict(pos=asdict(k), note=asdict(v))
+                            for k, v in self.record.ファイルのコメント(*self.pair, path).items()] for path in self.diffs]
+        return result
 
 
 class CancelSignal:
@@ -518,8 +669,23 @@ def serve(name):
     if not re.fullmatch(r"DIVE-[0-9a-f]{32}", name):
         return 2
     with open("\\\\.\\pipe\\" + name, "r+b", buffering=0) as pipe:
+        write_lock = threading.Lock()
+
         def send(value, prefix=""):
-            pipe.write((prefix + encode(value) + "\n").encode("utf8"))
+            data = (prefix + encode(value) + "\n").encode("utf8")
+            with write_lock:
+                pipe.write(data)
+
+        class SessionLog(logging.Handler):
+            def emit(self, record):
+                try:
+                    send(dict(log=self.format(record), level=record.levelname), "+")
+                except (OSError, ValueError):
+                    pass
+
+        handler = SessionLog(logging.INFO)
+        logger = logging.getLogger("dive")
+        logger.addHandler(handler)
 
         session = Session(lambda message: send(dict(progress=str(message)), "+"))
         session.cancel = CancelSignal(name)
@@ -543,6 +709,8 @@ def serve(name):
             except (BrokenPipeError, ConnectionResetError):
                 break
             except Exception as error:
-                send(dict(id=request.get("id"), error=str(error) or type(error).__name__))
+                send(dict(id=request.get("id"), error=str(error) or type(error).__name__,
+                          details=traceback.format_exc(), cancelled=isinstance(error, InterruptedError)))
+        logger.removeHandler(handler)
         session.cancel.close()
     return 0

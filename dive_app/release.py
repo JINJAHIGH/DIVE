@@ -151,7 +151,7 @@ def ランチャーをビルド(リリース先=None):
             "/win32icon:app.ico", "/resource:app.ico", "/resource:release.txt",
             f"/resource:{ルート / 'assets/fontawesome/tray.json'},tray.json", ルート / "launcher/TrayMenu.cs",
             "/reference:System.Windows.Forms.dll,System.Drawing.dll,System.Web.Extensions.dll",
-            ルート / "launcher/Program.cs", ルート / "launcher/DiffWindow.cs", ルート / "launcher/HostWindow.cs",
+            ルート / "launcher/Program.cs", ルート / "launcher/DiffWindow.cs", ルート / "launcher/CommitWindow.cs", ルート / "launcher/LogWindow.cs", ルート / "launcher/HostWindow.cs",
             ルート / "launcher/TaskbarIdentity.cs", ルート / "launcher/Backend.cs",
             ルート / "launcher/OpeningAnimation.cs", ルート / "launcher/FlatWindow.cs", "Version.cs",
         ], cwd=作業, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)

@@ -5,19 +5,28 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-dive'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>DIVE</title>
 <style>/*grid.css*/
-/*theme.css*/</style>
+/*theme.css*/
+/*common.css*/
+/*office.css*/
+/*sqlgit.css*/
+/*hub.css*/</style>
 </head>
 <body>
 <aside id="sidebar"><div class="brand"><!--logo--><b>DIVE</b></div>
 <nav></nav><div id="utilities"></div></aside><div id="resizeRail" title="ドラッグしてサイドバーの幅を調整"></div>
 <main><header><h1></h1><div class="row" id="actions"></div></header><div id="pages"></div></main>
-<footer role="status"><span id="status" class="fill">起動中…</span><button class="cancel">中止</button></footer><div id="toast" role="alert" hidden></div>
+<footer role="status"><progress aria-label="処理の進捗"></progress><span id="status" class="fill">起動中…</span><button class="cancel">中止</button></footer>
+<div id="toast" role="region" aria-label="通知"></div>
 <script nonce="dive">/*grid.js*/
 /*preview.js*/
 /*extract.js*/
 /*sql.js*/</script>
 <script nonce="dive">/*app.js*/
-/*sidebar.js*/</script>
+/*sidebar.js*/
+/*common.js*/
+/*snow.js*/
+/*office.js*/</script>
 <script nonce="dive">/*settings.js*/
+/*sqlgit.js*/
 /*tools.js*/</script>
 </body></html>

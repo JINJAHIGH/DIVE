@@ -1,0 +1,92 @@
+.officeControls,.officeFind .row,.officeActions{flex-wrap:wrap}
+.officeEditor .editorNumbers{position:absolute;left:1px;top:1px;bottom:1px;width:48px;border:0;border-radius:8px 0 0 8px;font:var(--codeSize)/1.62 var(--code);text-align:right;padding:9px 6px;margin:0;background:var(--side);color:var(--dim);overflow:hidden;pointer-events:none}
+.officeEditor:not(.painted) .editorNumbers{display:none}
+.officeEditor.officeEditor textarea,.officeEditor.officeEditor .editorPaint{padding-left:56px}
+.officeEditor .editorPaint{scrollbar-width:none}
+.officeEdit .officeEditor textarea{min-height:clamp(190px,38vh,500px)}
+.officePath{width:100%}
+.officeControls input:not([type=checkbox]){width:138px}.officeControls select{max-width:143px}
+.officeFind{padding:8px 0}.officeFind[open]>.row{margin:10px 0}
+.officeTree{max-height:54vh;overflow:auto;flex:none;display:block}
+.officeTree details[open]>div{animation:enter .17s var(--ease)}
+.officeTree details>div{margin-left:11px;border-left:1px solid var(--line);padding-left:4px}
+.officeTree summary{font-size:.94em;font-weight:600}
+.officeTree .fileTag{font:700 11px "Segoe UI";display:inline-block;width:26px}
+.officeTree button.ghost{display:block;text-align:left;text-overflow:ellipsis;overflow:hidden;width:100%;padding:4px}
+.officeTree .active{color:var(--a);background:var(--hover);border-color:var(--line)}
+.officeSplit{display:grid;grid-template-columns:var(--list,222px) 6px minmax(0,1fr);gap:6px;min-width:0}
+.officeSizer{cursor:col-resize;background:var(--side);border-radius:5px;touch-action:none}
+.officeSizer:hover{background:var(--a)}
+.officeSources{position:relative}
+.officeSources[open]>div{position:absolute;z-index:8;top:100%;left:0;display:flex;gap:8px;border:1px solid var(--line);background:var(--paper);padding:12px;box-shadow:var(--shadow);border-radius:9px;animation:appear .17s both}
+.officeSources label{padding:6px;white-space:nowrap}
+.officeSources .sourceGroup{border-radius:6px;transition:background .14s}
+.officeSources .sourceGroup:hover{background:var(--hover)}
+.sourceOptions{max-height:248px;overflow:auto;max-width:380px;animation:sourceOpen .155s ease}
+@keyframes sourceOpen{from{max-width:0}}
+.officeNotes{overflow:auto;max-height:44vh}
+.officeNotes button{white-space:normal;overflow-wrap:anywhere;text-align:left}
+.officeNotes[open] .stack{animation:enter .21s var(--ease)}
+.officeHistory tr.selected td{background:var(--hover);color:var(--a)}
+.officeHistory tbody tr{cursor:pointer}
+.officeHistory table{table-layout:fixed}
+.officeHistory th{min-width:64px;position:sticky;top:0}
+.officeHistory .historyGrip{position:absolute;right:0;inset-block:0;width:7px;cursor:col-resize;touch-action:none}
+.officeHistory .historyGrip:hover{background:var(--selectionLine)}
+.officeSide table{table-layout:fixed}.officeSide td,.sideCode{white-space:pre-wrap;font:var(--codeSize)/1.6 var(--code)}
+.blankSide{background:repeating-linear-gradient(135deg,transparent 0 4px,var(--side) 4px 6px);min-height:1.6em}
+.sheetValue{display:block;min-height:1.5em;cursor:pointer}
+.diff .annotated,.annotated{background:#ffd46288;border-bottom:2px solid #c08012}
+.diff .hit,.hit{background:#38bae385}
+.changedPart{background:#729fed4a}.plus .changedPart{background:#1aaa6166}.minus .changedPart{background:#e85b5766}
+.diffText.muted[data-note]:hover:after,:is(.diffText,.sideCode).pinnedNote[data-note]:after{content:attr(data-note);display:block;border-radius:6px;padding:6px;background:var(--paper);color:var(--text);font:var(--size)/1.5 "Yu Gothic UI";white-space:pre-wrap;box-shadow:var(--shadow)}
+.stack.mapped{grid-template-columns:minmax(0,1fr) auto}
+.stack.mapPair{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px}
+.mapBox{width:var(--mapSize,98px);touch-action:none}
+.mapPair .mapBox{width:var(--mapSize,clamp(36px,5.5vw,98px))}
+.mapGrip{position:absolute;top:0;height:100%;width:7px;left:-5px;cursor:col-resize;touch-action:none}
+.mapGrip:hover,.mapGrip:active{background:var(--hover)}
+.oldMap .mapGrip{right:-5px;left:auto}
+.mapWindow{min-height:3px}
+.officeSources .sourceSlider{position:absolute;inset-inline:0;top:0;border-radius:6px;background:var(--hover);pointer-events:none;transition:translate .14s var(--ease)}
+.officeSources .sourceChoices{position:relative;align-self:start;isolation:isolate;display:grid}
+.officeSources .sourceGroup{position:relative;z-index:1}
+.officeSources .sourceGroup:hover{background:transparent}
+.officeNotes{position:relative;max-width:100%;min-width:160px}
+.officeNotes .notesSizer{position:absolute;top:30px;bottom:0;right:0;width:8px;cursor:col-resize;touch-action:none}
+.officeNotes .notesSizer:hover{background:var(--hover)}
+.officeNotes[open]>.stack{overflow:auto;max-height:36vh;padding-right:12px}
+.mapBox{position:relative;min-height:64px}.mapBox .diffMap{position:absolute;inset:0;width:100%}
+.mapWindow{position:absolute;left:0;width:100%;background:color-mix(in srgb,var(--a) 11%,transparent);pointer-events:none;border:1px solid var(--a);border-radius:3px}
+.officeSummary{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.officeSummary select{flex:1;min-width:120px}.officeSummary .older{color:#c25c32}.officeSummary .newer{color:#159769}
+.officePreview{resize:vertical;overflow:auto;min-height:110px}
+.officePreview .rv-code{position:relative}
+.officePreview .backTop{position:absolute;bottom:12px;right:60px;animation:enter .23s var(--ease)}
+.officePreview .rv-tabs button.active{animation:enter .245s var(--ease)}
+.officeActions button{min-width:0}
+.officeEdit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.officeEdit textarea{width:100%;white-space:pre;tab-size:4}
+@media(max-width:930px){.officeSplit{--list:168px}.officeControls{gap:5px}}
+.officeSheetSelector{min-width:130px;max-width:50%;width:210px;resize:horizontal;overflow:auto}
+.officePreview .rv-tabs>button.active{color:var(--a)}
+.filename{white-space:normal;overflow-wrap:anywhere;user-select:text}
+.officeActions>select{min-width:115px;max-width:42%}
+.officeEditor{position:relative;min-width:0}
+.officeEditor textarea,.officeEditor .editorPaint{font:var(--codeSize)/1.62 var(--code);tab-size:4;margin:0;white-space:pre;border:1px solid var(--line);border-radius:8px;padding:9px 12px;overflow:auto;display:block}
+.officeEditor .editorPaint{position:absolute;inset:0;pointer-events:none;background:var(--paper);border-color:transparent}
+.officeEditor textarea{position:relative;resize:vertical;min-height:160px}
+.officeEditor.painted textarea{background:transparent;color:transparent;caret-color:var(--text)}
+.officeEditor.painted textarea::selection{background:color-mix(in srgb,var(--a) 30%,transparent);color:inherit}
+.officeEditor .editorLine{display:block;min-width:100%;width:max-content}
+.officeEditor .editorLine.plus,.officeSide .plus{background:#22aa721f}
+.officeEditor .editorLine.minus,.officeSide .minus{background:#dd65551f}
+.extractViewer .rv-layout>aside{isolation:isolate;position:sticky}
+.extractViewer .rv-layout>aside>button.active{background:none;box-shadow:none;animation:none}
+.extractViewer .extractTrack{position:absolute;left:0;top:0;background:var(--paper);border-radius:9px;box-shadow:var(--shadow);z-index:-1;pointer-events:none;transition:transform .245s cubic-bezier(.645,.045,.355,1),width .245s,height .245s}
+.extractViewer .extractList .rv-wrap{height:22vh;min-height:70px;max-height:60vh}
+.extractViewer .extractGrip{height:10px;display:grid;place-items:center;cursor:row-resize;touch-action:none}
+.extractViewer .extractGrip::after{content:"";height:3px;width:45px;background:var(--line);border-radius:3px}
+.extractViewer .extractGrip:hover::after{background:var(--a)}
+.extractViewer .rv-code pre{resize:vertical;min-height:90px}
+.extractViewer .rv-layout>div{min-width:0}

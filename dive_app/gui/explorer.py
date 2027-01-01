@@ -1,5 +1,6 @@
 """既存のエクスプローラーを優先して出力先を表示する。"""
 
+import logging
 import os
 import subprocess
 from threading import Thread
@@ -41,17 +42,23 @@ foreach ($w in $shell.Windows()) {
 """
 
 
-def フォルダを表示(folder, log):
+def フォルダを表示(folder, log=None):
+    def report(error):
+        if log is not None:
+            log.例外("比較", error)
+        else:
+            logging.getLogger("dive").warning("フォルダを開く処理に失敗しました。%s", error)
+
     def open_folder():
         try:
             result = PowerShellを実行(既存窓を探す, {"DIVE_FOLDER": str(folder)})
             if b"found" in result.stdout:
                 return
         except (OSError, subprocess.SubprocessError) as error:
-            log.例外("比較", error)
+            report(error)
         try:
             os.startfile(folder)
         except OSError as error:
-            log.例外("比較", error)
+            report(error)
 
     Thread(target=open_folder, daemon=True).start()

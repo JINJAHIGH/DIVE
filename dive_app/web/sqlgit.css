@@ -1,0 +1,85 @@
+.toolSplit{display:grid;min-width:0;align-items:start;gap:2px}
+.toolSplit>*{min-width:0}
+.toolGrip{align-self:stretch;min-height:30px;cursor:col-resize;touch-action:none;background:linear-gradient(90deg,transparent 44%,var(--line) 44% 56%,transparent 56%)}
+.toolGrip:is(:focus-visible,:hover){background:linear-gradient(90deg,transparent 35%,var(--a) 35% 65%,transparent 65%)}
+.sqlControls{display:grid;gap:14px;margin:0;padding:0;min-width:0;border:0;grid-template-columns:minmax(0,1fr)}
+.sqlForm,.sqlForm .stack,.gitWorkspace .stack{min-width:0}
+.sqlForm .row,.gitWorkspace .row{flex-wrap:wrap;gap:8px}
+.sqlForm .row>.fill,.gitWorkspace .row>.fill{min-width:120px}
+.sqlForm select{max-width:100%}
+.sqlForm .row>select{max-width:min(340px,100%)}
+.sqlForm .card{padding:16px}
+.sqlForm .card>.muted{white-space:pre-line}
+.sqlForm .scroll{user-select:text}
+.sqlForm table{width:100%}
+.sqlForm .migrationRows{table-layout:fixed}
+.sqlForm .sqlCellGrid{user-select:none}
+.sqlForm .sqlCellGrid td{cursor:cell}
+.sqlForm .sqlCellGrid td.rangeCell{background:color-mix(in srgb,var(--a) 16%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--a) 48%,transparent)}
+.sqlForm .sqlCellGrid input{user-select:text}
+.sqlForm .migrationRows{min-width:330px}
+.sqlForm .migrationRows th:first-child{width:50%}
+.sqlForm .migrationRows th{font-weight:600}
+.migrationRows td{padding:3px}
+.migrationRows td input:not([type=checkbox]){width:100%;border-color:transparent;background:transparent}
+
+.sqlForm .sqlWrite{background:#c62828!important;color:white!important}
+.sqlForm .sqlTree{display:grid;gap:6px;max-height:58vh;overflow:auto}
+.sqlForm .sqlTree summary,.sqlForm .sqlTree button{white-space:normal;overflow-wrap:anywhere;text-align:left}
+.sqlKind,.sqlStatus{color:white;display:inline-grid;place-items:center;vertical-align:middle;flex:none}
+.sqlKind{background:#596787;font:bold 12px/1 "Segoe UI";height:22px;min-width:28px;margin-inline:5px;border-radius:4px;padding-inline:4px}
+.sqlKind[data-kind=U]{background:#19726e}
+.sqlKind[data-kind=P]{background:#386bb6}
+.sqlKind[data-kind=V]{background:#87609e}
+.sqlReadOnly{opacity:.63;background:var(--hover);border-radius:8px}
+.sqlStatus{background:#13874b;border-radius:50%;width:20px;height:20px}
+.sqlStatus[data-status="エラー"]{background:#dc3545}
+.sqlStatus[data-status="中止"]{background:#b57912}
+.sqlStatus svg{height:12px;width:12px;fill:white}
+.sqlForm summary{cursor:pointer}
+.sqlForm input[type=radio]{height:17px;width:17px;margin:0;padding:0;accent-color:var(--a);cursor:pointer}
+.sqlForm .sqlCellGrid td:has(.minus){background:rgba(230,80,77,.21)}
+.sqlForm .sqlCellGrid td:has(.plus){background:rgba(20,176,110,.21)}
+.sqlForm .sqlCellGrid td>span:is(.minus,.plus){background:none}
+.sqlForm .list .row{justify-content:flex-start;flex-wrap:nowrap;overflow-wrap:anywhere;text-align:left}
+.sqlForm .list button{white-space:normal}
+.sqlTree button,.gitFileList button{display:flex;justify-content:start;width:100%;text-align:left;font-weight:400}
+.sqlTree button.active,.gitFileList button.active{background:var(--hover);color:var(--a);font-weight:600}
+.sqlForm .sqlHit{white-space:pre-wrap;overflow-wrap:anywhere;max-height:8em;overflow:auto;padding:8px 10px;background:var(--hover);border-radius:6px;user-select:text}
+.sqlForm fieldset:disabled{opacity:.72}
+.gitWorkspace{gap:10px;overflow:auto}
+.gitWorkspace .gitName{text-overflow:ellipsis;overflow:hidden;white-space:nowrap;display:block;text-align:left}
+.gitWorkspace .tabpanel{padding:8px 4px}
+.gitWorkspace .gitFileList{max-height:38vh;overflow:auto}
+.gitWorkspace .gitFileList:empty{display:none}
+.gitFileList .row{flex-wrap:nowrap;gap:5px}
+.gitFileList .row>.fill{min-width:0}
+.gitFileList .active{background:var(--hover);border-radius:7px}
+.gitFileList .gitKind{width:18px;text-align:center;flex:none;font:bold 11px "Segoe UI";color:var(--a)}
+.gitFileList [data-kind="U"],.gitFileList [data-kind="D"]{color:#d4483d}
+.gitFileList [data-kind="?"],.gitFileList [data-kind="A"]{color:#148559}
+.gitWorkspace .gitFilter{display:grid;gap:5px;padding:6px 0}
+.gitWorkspace .tabpanel>input,.gitWorkspace .tabpanel>textarea{width:100%;flex:none}
+.gitWorkspace textarea{min-height:48px;flex:none}
+.gitWorkspace .gitFileList button{white-space:normal;overflow-wrap:anywhere}
+.gitWorkspace .gitFileList button.gitName{display:block;white-space:nowrap}
+.gitWorkspace .gitDrop{outline:2px dashed var(--a);outline-offset:-3px;background:var(--hover)}
+.gitWorkspace .gitSync[data-sync=attention]{color:#ce3939}
+.gitWorkspace .gitSync[data-sync=pending]{color:var(--a)}
+.gitWorkspace .gitSync.loading svg{animation:gitFetch 1.02s steps(12) infinite}
+@keyframes gitFetch{to{transform:rotate(-360deg)}}
+.gitWorkspace .gitHistoryItem{display:grid;justify-content:stretch;gap:3px}
+.gitWorkspace .gitResizable{resize:vertical;min-height:90px;height:200px;max-height:55vh;overflow:auto}
+.gitWorkspace .gitDetail{user-select:text}
+.gitModuleList{overflow:hidden;min-width:0}
+.gitWorkspace .toolSplit{align-items:stretch}
+.gitWorkspace .gitPreview{padding:8px;min-width:0;overflow:auto}
+.gitWorkspace .gitHead{flex:none}
+.gitWorkspace>.toolSplit{min-height:360px;flex:1}
+.gitWorkspace .gitWorkspaceNav{min-height:0;overflow:auto}
+.gitWorkspace .gitFilters summary{cursor:pointer}
+.gitWorkspace .gitFileList:focus-visible{outline-offset:-1px}
+.gitWorkspace .gitFilename{word-break:break-word}
+.gitWorkspace .gitActions{font-size:.95em}
+.gitWorkspace .gitActions button{padding-inline:8px}
+@media(max-width:980px){.gitWorkspace>.toolSplit{display:flex;flex-direction:column;min-height:auto}.gitWorkspace>.toolSplit>.toolGrip{display:none}.gitWorkspace .gitWorkspaceNav,.gitWorkspace .gitPreview{flex:none}}

@@ -1,17 +1,17 @@
 *{box-sizing:border-box}
-:root{--a:#0065ce;--paper:#fff;--base:#f7f7fa;--side:#ededf3;--line:#d7dbe8;--text:#21232d;--dim:#606779;--hover:color-mix(in srgb,var(--a) 9%,var(--paper));--edge:12px;--ease:cubic-bezier(.18,.78,.18,1);--code:Consolas,monospace;--size:13.5px;--shadow:0 1px 3px #15224226,0 2px 5px #1522420e}
-body{margin:0;background:var(--base);color:var(--text);font:var(--size)/1.5 "Yu Gothic UI","Meiryo UI",sans-serif;display:grid;grid-template-columns:auto 1fr;grid-template-rows:minmax(0,1fr) 26px;height:100vh;overflow:hidden;user-select:none}
+:root{--a:#0065ce;--paper:#fff;--base:#f7f7fa;--side:#eeeef3;--line:#dadbe3;--text:#202128;--dim:#5e6270;--hover:color-mix(in srgb,var(--a) 9%,var(--paper));--edge:12px;--ease:cubic-bezier(.18,.78,.18,1);--code:Consolas,monospace;--size:13.5px;--shadow:0 1px 3px #15224226,0 2px 5px #1522420e}
+body{margin:0;background:var(--base);color:var(--text);font:var(--size)/1.5 "BIZ UDPゴシック","Yu Gothic UI","Meiryo UI",sans-serif;display:grid;grid-template-columns:auto 1fr;grid-template-rows:minmax(0,1fr) 26px;height:100vh;overflow:hidden;user-select:none}
 [hidden]{display:none!important}
-body.dark{color-scheme:dark;--paper:#23262e;--base:#191b22;--side:#1e2028;--line:#393f4c;--text:#eef0f7;--dim:#b5bdd0}
-body.xp{--paper:#fff;--base:#ece9d8;--side:#6375d7;--line:#98aecb;--text:#182744;--dim:#405379;--edge:6px;--a:#1654bb;font-family:Tahoma,"Meiryo UI",sans-serif}
-body.win7{--paper:#ffffffed;--base:#edf4fa;--side:#d9edff;--line:#adc7da;--text:#142c44;--dim:#41617d;--edge:8px;--a:#0863a2}
+body.dark{color-scheme:dark;--base:#202124;--side:#28292c;--paper:#303136;--text:#f1f1f5;--dim:#b1b3be;--line:#45464d}
+body.xp{--base:#ece9d8;--side:#d6e5fc;--paper:#fff;--text:#142342;--dim:#415775;--line:#7f9db9;--edge:6px}
+body.win7{--base:#f0f4fa;--side:#dcecfb;--paper:#fff;--text:#152638;--dim:#445d75;--line:#9fbad0;--edge:8px}
 main,aside,#pages,section,.stack,.grow,.tabpanel,.tabs{display:flex;flex-direction:column;min-width:0;min-height:0}
 #pages,section,.grow,.tabs,.tabpanel,.fill{flex:1;min-width:0;min-height:0}
 .brand,.row,.nav,h1,header,footer,.bar,label{display:flex;align-items:center;gap:10px}
 button,input,textarea,select{font:inherit;color:inherit;outline:none;border:1px solid var(--line);background:var(--paper);border-radius:8px;padding:6px 11px;min-width:0}
 button{display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;min-height:31px;white-space:nowrap;font-weight:600;padding:4px 13px;transition:background .16s,border-color .16s,transform .16s var(--ease),box-shadow .2s}
 button:hover,.drop{background:var(--hover);border-color:var(--a)}
-button:active{transform:scale(.96)}
+
 button:disabled{opacity:.45;cursor:default}
 :focus-visible,textarea.drop{outline:2px solid var(--a);outline-offset:1px}
 button.primary{background:var(--a);color:white;border-color:transparent}
@@ -45,7 +45,7 @@ textarea{resize:vertical;min-height:52px;width:100%;line-height:1.55;padding:9px
 input,select{height:33px}
 input[type=checkbox]{appearance:none;flex:none;padding:0;margin:0;border-radius:5px;width:17px;height:17px;cursor:pointer;transition:background .18s}
 input[type=checkbox]:checked{background:var(--a);border-color:var(--a)}
-input[type=checkbox]:checked:after{content:"";display:block;border:solid white;border-width:0 2px 2px 0;width:4px;height:9px;transform:translate(4px,1px) rotate(45deg);animation:tick .23s var(--ease)}
+
 label{gap:7px;cursor:pointer}
 pre,code,.mono,.diff{font:var(--codeSize,13px)/1.62 var(--code);tab-size:4}
 pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -69,38 +69,19 @@ tr:hover td{background:var(--hover)}
 .diff td:first-child,.diff td:nth-child(2){width:48px;color:var(--dim);text-align:right;user-select:none}
 .plus{background:#1cb95321}.minus{background:#f5484321}
 footer{grid-column:1/-1;position:relative;background:var(--side);font-size:12px;white-space:nowrap;overflow:hidden;padding:0 14px}
-.busy footer:before{content:"";position:absolute;top:0;left:0;width:38%;height:2px;background:var(--a);animation:progress 1.15s ease-in-out infinite}
+
 dialog{color:inherit;background:var(--paper);border:1px solid var(--line);width:min(90vw,730px);padding:23px;border-radius:var(--edge);box-shadow:0 18px 70px #04102535;max-height:89vh}
 dialog::backdrop{background:#13234748;backdrop-filter:blur(3px)}
-dialog[open],#toast:not([hidden]){animation:enter .23s var(--ease)}
-#toast{position:fixed;right:22px;bottom:40px;border:1px solid var(--line);border-left:4px solid var(--a);background:var(--paper);box-shadow:var(--shadow);border-radius:9px;padding:13px 19px;max-width:70vw;max-height:50vh;overflow:auto;white-space:pre-wrap;user-select:text}
-#toast.error{border-left-color:#e74649}
+dialog[open]{animation:enter .23s var(--ease)}
 .field{justify-content:space-between;padding:6px 0}
 .field input:not([type=checkbox]),.field select{width:58%}
 summary{cursor:pointer;font-weight:600;padding:7px 0}
-@keyframes tick{from{opacity:0;transform:translate(4px,1px) rotate(45deg) scale(.25)}}
+
 @keyframes enter{from{opacity:0;transform:translateY(7px) scale(.988)}}
-@keyframes progress{0%{transform:translateX(-100%)}100%{transform:translateX(290%)}}
-@keyframes fall{to{transform:translate(var(--drift),110vh) rotate(280deg)}}
-.flake{position:fixed;top:-20px;pointer-events:none;color:#8dbde5;animation:fall linear infinite;z-index:3}
+
 @media(max-width:930px){.tabpanel{padding:12px 2px}.card{padding:14px}h1{font-size:20px}#pages{padding:0 12px}.bar button{padding-inline:8px}}
 
-.xp header{background:linear-gradient(#4295ff,#0860e3 10%,#0052d8 65%,#0649bd 91%,#123a99);color:white;text-shadow:1px 2px #073582;border-bottom:2px solid #e8a431}
-.xp header{padding-top:5px;margin-bottom:8px;min-height:49px}
-.xp :is(button,input,select,textarea){border-radius:4px}
-.xp button:not(.nav,.ghost,.bar button){background:linear-gradient(#fff,#f6f5f0 72%,#dbd8c9);border:1px solid #174179;color:#141414;box-shadow:inset 0 0 0 1px #fff}
-.xp button.primary{box-shadow:inset 0 0 0 2px #79b5ff}
-.xp button:hover:not(.nav,.ghost,.bar button){box-shadow:inset 0 0 0 2px #ffba46}
-.xp .bar{background:linear-gradient(#fff,#dedace);border:1px solid #b2b4b9;border-radius:4px}
-.xp .bar .track{border-radius:3px;border-top:3px solid #ffac32}
-.xp #actions button{min-width:24px;min-height:24px;padding:4px;background:linear-gradient(#7cb6ff,#1664d2 60%,#337ff9);border:1px solid #fff;color:white}
-.xp #actions .close{background:linear-gradient(#f7a893,#cd3814 60%,#f55721)}
-.xp footer,.xp th{background:#ece9d8}
-.win7{background:linear-gradient(125deg,#9bcaeb,#e6f6ff 28%,#b8d8ee 74%,#98c6ea)}
-.win7 header{background:linear-gradient(#ffffff99,transparent);text-shadow:0 0 6px white}
-.win7 .card{box-shadow:0 1px 0 white,inset 0 1px white}
-.win7 button:not(.nav,.ghost,.bar button){border-radius:4px;background:linear-gradient(#faffff,#e7f0f7 48%,#cddde9 50%,#f0fbff);border-color:#819bac;color:#153755;box-shadow:inset 0 0 0 1px #ffffffb0}
-.win7 button.primary,.win7 button:hover:not(.nav,.ghost,.bar button),.win7 .track{background:linear-gradient(#effdff,#c7ebff 48%,#92d5fa 50%,#d8f6ff);border-color:#388bbb}
+
 body.still *,body.still *::before,body.still *::after{transition:none!important;animation:none!important}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 #status{overflow:hidden;text-overflow:ellipsis}
@@ -203,11 +184,9 @@ input.switch[type=checkbox]:checked:after{transform:translateX(18px)}
 
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 button[data-pending]{cursor:progress}
-body.busy .primary[data-pending]::before{content:"";width:12px;height:12px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .75s linear infinite}
+
 @keyframes spin{to{transform:rotate(360deg)}}
-#toast:not(.error)::before{content:"✓";font-weight:700;color:var(--a);margin-right:9px}
-#toast.error::before{content:"!";color:#d94747;font-weight:bold;margin-right:9px}
-@media(prefers-reduced-motion:reduce){body.busy .primary[data-pending]::before{animation:none}}
+
 /* メイン画面の選択枠とラベルは旧サイドバーの座標系で描く。 */
 #sidebar{width:var(--railWidth,226px);background:#eeeef3;--ink:#202128;--muted:#5e6270;--edgeColor:#dadbe3;color:var(--ink);box-shadow:inset -1px 0 var(--edgeColor);padding:10px;gap:5px;overflow:auto;scrollbar-width:none}
 .dark #sidebar{background:#28292c;--ink:#f1f1f5;--muted:#b1b3be;--edgeColor:#45464d}

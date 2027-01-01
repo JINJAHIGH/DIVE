@@ -1,149 +1,138 @@
 "use strict";
-function sqlPage(){
-  const t=tabs("定義取得","比較","権限設定","移行","履歴");
-  ["snapshot","compare","permissions","migrate"].forEach((action,i)=>t.panels[i].append(sqlForm(action,i===0?t:null)));
-  return t
-}
-let sqlSlot=0;
-function sqlForm(action,t){
-  const slot=++sqlSlot;
-  if(!init.servers.length)return card(title("SQL接続先がありません"),muted("接続設定を確認してください。"));
-  const servers=init.servers.map(s=>s.name+(s.prod?"（本番）":"")),src=select(servers),dst=select(servers);
-  dst.selectedIndex=Math.min(1,servers.length-1);
-  const envs=["入力どおり","開発","UAT","本番"],left=select(envs),right=select(envs);
-  const compare=action==="compare",migration=action==="migrate",grant=action==="permissions";
-  const area=input(migration?"移行元・移行先・前方一致をタブ区切りで入力":"データベース.スキーマ.オブジェクト名　（1行に1件）","",true);
-  area.rows=6;area.className="mono";
-  const dry=check("dry-run（試行）",true),user=input("付与先のユーザー・ロール"),verb=select(["GRANT","DENY","REVOKE"]);
-  const rights=["自動","SELECT","EXECUTE","INSERT","UPDATE","DELETE","VIEW DEFINITION"].map((s,i)=>check(s,i===0));
-  rights.forEach((x,i)=>x.box.onchange=()=>{if(i&&x.box.checked)rights[0].box.checked=false;else if(!i&&x.box.checked)rights.slice(1).forEach(v=>v.box.checked=false)});
-  const extract=check("定義抽出",true),apply=check("定義反映"),swap=check("データ入替"),mode=select(init.modes);
-  const dir=input("ログ・バックアップの保存先",prefs.保存先),out=stack();
-  const root=card(row(title(migration?"移行対象":grant?"対象と権限":"対象オブジェクト"),space(),
-    migration?"移行元":"接続先",src,compare&&left,(migration||compare)&&(migration?"移行先":"比較先"),(migration||compare)&&dst,compare&&right),area);
-  if(grant)root.append(row(user,verb),row(...rights));
-  if(migration)root.append(row(extract,apply,swap,mode),row(btn("Excel読込",async()=>{
-    const file=await call("pick",{mode:"file"});if(file)area.value=await call("sql",{action:"excel",file})
-  }),btn("ひな形出力",()=>saveDialog("ひな形出力",d=>call("sql",{action:"template",...d}),false))));
-  if(migration||grant)root.append(row(dir,btn("参照…",async()=>dir.value=await call("pick",{mode:"folder"})||dir.value),dry));
-  const schema=input("スキーマ（空欄で維持）"),env=select(envs),side=select(["移行元","移行先"]);
-  const hints=el("datalist");hints.id="schemas"+slot;schema.setAttribute("list",hints.id);
-  const roles=el("datalist");roles.id="roles"+slot;user.setAttribute("list",roles.id);
-  for(const s of init.schemas)hints.append(new Option(s,s));
-  for(const s of init.roles)roles.append(new Option(s,s));
-  root.append(hints,roles,el("details","",el("summary","","一括変更"),row(migration&&side,schema,env,btn("入力に反映",async()=>{
-    area.value=await call("sql",{action:"rewrite",side:side.selectedIndex?"target":"source",schema:schema.value,environment:env.value,paths:area.value,migration})
-  }))));
-  if(migration){
-    const from=input("移行元"),to=input("移行先（省略可）"),prefix=check("前方一致");
-    root.append(row(from,to,prefix,btn("行を追加",()=>{
-      if(!from.value.trim())throw Error("移行元を入力してください。");
-      area.value+=(area.value?"\n":"")+[from.value,to.value,Number(prefix.box.checked)].join("\t");from.value=to.value=""
-    }),btn("Excel出力",()=>saveDialog("移行対象を出力",d=>call("sql",{...d,action:"excelSave",paths:area.value}),false))))
-  }
-  function sqlResult(records){
-    const result=stack(),detail=stack();
-    if(records.audit){
-      const only=check("指定ロールのみ"),roles=()=>user.value.toLowerCase().split(",").map(s=>s.trim());
-      let current=0;
-      function show(i){
-        current=i;const item=records.result[i];
-        function table(values){
-          if(!values)return muted("対象外・未取得");
-          const rows=values.filter(r=>!only.box.checked||roles().includes(String(r.ロール名).toLowerCase()));
-          const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))];
-          return rows.length?columns(keys,rows,r=>keys.map(k=>r[k])):muted("該当なし")
-        }
-        detail.replaceChildren(title(item.名前),muted(item.詳細),title("変更前"),table(item.変更前),title(item.判定==="ROLLBACK"?"変更後（試行）":"変更後"),table(item.変更後))
-      }
-      only.box.onchange=()=>show(current);
-      if(records.result.length)result.append(row(only,btn("監査記録をコピー",()=>call("clipboard",{text:records.audit}))),
-        split(picker(records.result.map(r=>r.判定+"　"+r.名前),show),detail))
-    }else if(records.items?.length){
-      const changed=check("差分のみ"),area=stack();let ticket=0;
-      const fill=()=>{
-        const list=records.items.filter(r=>!changed.box.checked||r.diff!=="同一");
-        detail.replaceChildren();ticket++;
-        area.replaceChildren(split(picker(list.map(r=>r.diff+"　"+r.name),async i=>{
-          const r=list[i],id=++ticket,rows=await call("sqlDiff",{before:r.before,after:r.after});
-          if(id!==ticket)return;
-          detail.replaceChildren(muted([r.dst+" ← "+r.src,...r.warnings,r.error].filter(Boolean).join("\n")),diffTable(rows,"定義.sql"));
-          const d=r.data;
-          if(d)detail.append(title("データ差分"),muted("追加 "+d.added+"　削除 "+d.removed+"　変更 "+d.changed+(d.truncated?"（表示上限）":"")),
-            columns(["状態",...d.columns],d.details,([a,b])=>[!a?"追加":!b?"削除":"変更",...d.columns.map((_,j)=>a&&b&&a[j]!==b[j]?a[j]+" → "+b[j]:(b||a)[j])]))
-        }),detail))
-      };changed.box.onchange=fill;fill();result.append(changed,area)
-    }
-    if(!result.childNodes.length)result.append(viewer(records));
-    else result.append(el("details","",el("summary","","実行記録"),viewer(records.log||records.error||"")));
-    return result
-  }
-  function showObjects(records){
-    const view=stack();
-    const save=action=>saveDialog("SQL結果の出力",d=>call("sql",{slot,action,...d}),false);
-    if(!records.length){out.replaceChildren(muted("結果はありません。"));return}
-    if(!compare){
-      const report=el("div","rv");
-      showSQLObjects(report,records);
-      out.replaceChildren(card(end(btn("全ファイル出力",()=>save("save")),primary("HTML出力",()=>save("html"))),report));
-      out.scrollIntoView();return
-    }
-    const chooser=picker(records.map(v=>v.入力),i=>{
-      const item=records[i],a=item.基準.ファイル,b=item.比較対象?.ファイル;
-      const names=[...new Set([...Object.keys(a),...Object.keys(b||{})])],field=select(names),display=stack();
-      field.onchange=async()=>{
-        const val=x=>typeof x==="object"?JSON.stringify(x,null,2):x??"";
-        const left=val(a[field.value]),right=val(b?.[field.value]);
-        const current=field.value;
-        const rows=b?await call("sqlDiff",{before:left,after:right}):[];
-        if(current===field.value)display.replaceChildren(...(b?[diffTable(rows,current),el("div","split half",stack(title("基準"),viewer(left)),stack(title(left===right?"同一":"比較対象"),viewer(right)))]:[viewer(left)]));
-      };
-      field.onchange();view.replaceChildren(field,display)
-    });
-    out.replaceChildren(card(row(title("結果　"+records.length+" 件"),space(),btn("全ファイル出力",()=>save("save")),primary("HTML出力",()=>save("html"))),split(chooser,view)));
-    out.scrollIntoView()
-  }
-  const perform=async kind=>{
-    const d={slot,action:kind,src:src.selectedIndex,dst:dst.selectedIndex,paths:area.value,left:left.value,right:right.value,principal:user.value,
-      verb:verb.value,rights:rights.filter(v=>v.box.checked).map(v=>v.textContent),dry:dry.box.checked,output:dir.value,
-      extract:extract.box.checked,apply:apply.box.checked,swap:swap.box.checked,mode:mode.value};
-    if(["grant","migrate"].includes(kind)){
-      const server=init.servers[kind==="grant"?d.src:d.dst];
-      const text=server.name+(server.prod?"（本番）":"")+"\n"+(grant?d.verb+" "+d.rights.join(", ")+" → "+d.principal:[d.extract&&"定義抽出",d.apply&&"定義反映",d.swap&&d.mode].filter(Boolean).join(" / "))+"\n"+d.paths;
-      if(!await confirmAction(d.dry?"試行":"変更を実行",text,d.dry?"":server.name))return;
-      if(!d.dry)d.confirm=server.name
-    }
-    return run("SQL処理",async()=>{
-      let records=await call("sql",d);
-      if(records?.result?.large&&await confirmAction("続行","大容量テーブルが含まれます。\n"+records.result.large.join(" / ")))records=await call("sql",{...d,large:true});
-      if(kind==="snapshot"||kind==="compare"){
-        showObjects(records);if(t)await remember("sql","定義取得",{paths:d.paths,connection:init.servers[d.src].key},records.length)
-        if(records.some(r=>r.基準.ファイル["取得エラー.txt"]||r.比較対象?.ファイル["取得エラー.txt"]))return "定義を取得できない項目があります。取得エラーを確認してください。"
-      }else{out.replaceChildren(card(title("実行結果"),sqlResult(records)));out.scrollIntoView()}
-    })
-  };
-  root.append(end(btn("クリア",()=>{area.value="";out.replaceChildren();return call("sql",{slot,action:"clear"})}),
-    grant&&btn("現在の権限を確認",()=>perform("permissions")),migration&&btn("事前確認",()=>perform("preview")),
-    primary(({snapshot:"取得",compare:"比較実行",permissions:"権限を設定",migrate:"移行を実行"})[action],()=>perform(grant?"grant":action))));
-  if(t)historyPanel("sql",t.panels[4],o=>{area.value=o.paths;src.selectedIndex=Math.max(0,init.servers.findIndex(v=>v.key===o.connection));t.show(0)});
-  const read=pathCard("保存したSQL結果を読み込む",false,"SQL結果のHTMLまたはフォルダ");
-  read.append(end(btn("読み込む",async()=>showObjects(await call("sql",{slot,action:"load",file:read.box.value,compare})))));
-  return stack(root,out,!grant&&!migration&&read)
-}
-
 function gitPage(){
-  const repo=input("ローカルリポジトリ"),t=tabs("変更","履歴","ブランチ比較","退避","タグ"),[work,history,branches,stash,tags]=t.panels;
-  const message=input("コミットメッセージ","",true),head=row();
-  function request(action,extra={}){return call("git",{action,repo:repo.value,...extra})}
-  async function change(action,label,extra={},required){
-    if(!repo.value.trim())throw Error("リポジトリを指定してください。");
-    if(action!=="refresh"&&!await confirmAction(label,[repo.value,extra.name,extra.value].filter(Boolean).join("\n"),required))return;
-    await run(label,async()=>{const d=await request(action,extra);render(d);
-      if(["refresh","clone"].includes(action))await remember("git","開く",{paths:repo.value},d.work.length);
-      if(["commit","selectedCommit","amend"].includes(action))message.value=""})
+  const repo=input("ローカルリポジトリ"),t=tabs("変更","履歴","ブランチ比較","退避"),[work,history,branches,stash]=t.panels;
+  const subject=input("コミットの件名"),message=input("説明（任意）","",true),head=stack(),preview=stack(),side=stack(t);
+  const splitView=adjustable(side,preview,.41),group=stack(head,splitView);
+  group.classList.add("gitWorkspace","fill");head.classList.add("gitHead");side.classList.add("gitWorkspaceNav");preview.classList.add("gitPreview");
+  let currentRepo="",branchKey="",remembered=new Map(),focusPath="",previewToken=0,latest,refreshView,fetchTime=0,loading=false;
+  const recent=select(["最近のリポジトリ"]),sync=btn(icon("arrows-rotate"),()=>synchronize(),"gitSync"),clock=muted("");
+  const branchHead=stack(),browseBar=row(repo,recent,btn("参照…",()=>browse()),btn("クローン",()=>clone()),primary("更新",()=>refresh()));
+  head.append(browseBar,branchHead);ctrlEnter(repo,()=>refresh());
+  let stored=[],comparedBranch="",moduleWidth=.28;
+  function histories(rows){
+    stored=rows;
+    recent.replaceChildren(new Option("最近のリポジトリ",""),...rows.map(r=>new Option(r.options.paths.split(/[\\/]/).pop(),r.options.paths)));
+    for(const opt of recent.options)opt.title=opt.value;
+    if(rows.length)recent.add(new Option("履歴を管理…","__manage__"));
+    recent.value=currentRepo;recent.title=currentRepo
   }
-  const refresh=()=>change("refresh","変更一覧の更新");
-  const selection={};
+  call("history",{page:"git"}).then(histories).catch(fail);
+  function request(action,extra={}){return call("git",{action,repo:currentRepo,lazy:true,...extra})}
+  function displayClock(){
+    const elapsed=Math.floor(Date.now()/1000)-fetchTime;
+    clock.textContent=loading?"処理中…":!latest?.remote.length?"リモート未設定":"最終取得："+(!fetchTime?"未取得":elapsed<60?Math.max(0,elapsed)+"秒前":elapsed<3600?Math.floor(elapsed/60)+"分前":Math.floor(elapsed/3600)+"時間前")
+  }
+  const ticker=setInterval(()=>{if(!group.isConnected)clearInterval(ticker);else if(group.offsetWidth)displayClock()},1000);
+  function remoteName(d){return d.remote.includes(d.tracking)?d.tracking:d.remote.includes("origin")?"origin":d.remote[0]}
+  function busy(on){
+    loading=on;sync.classList.toggle("loading",on);sync.disabled=on||!latest?.remote.length;displayClock();
+    side.inert=preview.inert=browseBar.inert=on
+  }
+  async function synchronize(){
+    const d=latest,name=remoteName(d);
+    if(!d||!name)return;
+    if(d.ahead&&d.behind)throw Error("履歴が分岐しています。「ブランチ比較」または Rebase で取り込んでください。");
+    const action=sync.dataset.action;
+    return change(action,sync.textContent,{index:d.remote.indexOf(name),name})
+  }
+  async function change(action,label,extra={},required){
+    if(loading||active)return;
+    const opening=["refresh","clone"].includes(action),path=opening?extra.repo||repo.value.trim():currentRepo;
+    if(!path)throw Error("リポジトリを指定してください。");
+    if(!opening&&currentRepo!==repo.value.trim())throw Error("リポジトリの変更一覧を更新してください。");
+    if(action!=="refresh"&&!await confirmAction(label,[path,extra.name,extra.value].filter(Boolean).join("\n"),required))return;
+    const syncing=["fetch","pull","push"].includes(action);
+    busy(true);
+    try{
+      await run(label,async()=>{
+        let d;
+        try{d=await request(action,{...extra,repo:path})}
+        catch(err){
+          if(!opening){
+            const updated=await request("refresh");
+            if(updated.conflicts.length){work.onshow=null;t.show(0)}render(updated)
+          }else if(currentRepo){repo.value=currentRepo;recent.value=currentRepo}
+          throw err
+        }
+        if(path!==currentRepo||["commit","selectedCommit","amend"].includes(action))subject.value=message.value="";
+        currentRepo=repo.value=path;
+        const remote=remoteName(d);
+        let fetched=["pull","fetch"].includes(action)?extra.name:"";
+        if(remote&&["refresh","switch","branch"].includes(action)){
+          try{d=await request("fetch",{index:d.remote.indexOf(remote)});fetched=remote}
+          catch(err){toast("Fetch に失敗しました。ローカルの状態を表示します。 "+err.message)}
+        }
+        if(opening||syncing||fetched){
+          histories(await request("remember",{replacePath:extra.replacePath,source:action==="clone"?extra.value:null,
+            fetched}))
+        }
+        const opts=stored.find(r=>r.options.paths===path)?.options;
+        fetchTime=Number(opts?.fetchTimes?.[remote]||(opts?.remote===remote?opts.fetched:0));
+        if(["merge","rebase","resolve","resolveEdited","restore","cherry-pick","revert","reset","squash"].includes(action)){work.onshow=null;t.show(0)}
+        render(d)
+      })
+    }finally{busy(false)}
+  }
+  const refresh=(path,replacePath)=>change("refresh","変更一覧の更新",{repo:path,replacePath});
+  async function browse(replacePath){
+    const path=await call("pick",{mode:"folder"});
+    if(path)await refresh(path,replacePath)
+  }
+  function clone(urlText="",replacePath){
+    const url=input("URL または共有パス",urlText),dest=input("保存先（新しいフォルダ）");
+    let parent=replacePath||stored[0]?.options.paths||"";
+    parent=parent.slice(0,Math.max(parent.lastIndexOf("\\"),parent.lastIndexOf("/")));
+    let auto="";
+    function suggest(){
+      const name=url.value.trim().split(/[?#]/)[0].replace(/[\\/]+$/,"").split(/[\\/:]/).pop().replace(/\.git$/i,"").replace(/[<>:"|*]/g,"_").replace(/[. ]+$/,"");
+      if(!dest.value||dest.value===auto)dest.value=auto=name&&parent?parent+"\\"+name:"";
+      validate()
+    }
+    const choose=btn("親フォルダを選択",async()=>{
+      const folder=await call("pick",{mode:"folder"});if(folder){parent=folder;dest.value="";suggest()}
+    });
+    const ok=primary("クローン",async()=>{dialog.close();await change("clone","クローン",{repo:dest.value,value:url.value,replacePath})});
+    let revision=0,timer;
+    const info=muted("");
+    const validate=()=>{
+      ok.disabled=true;
+      const ticket=++revision;
+      clearTimeout(timer);
+      info.textContent="フォルダ名まで入力するか、参照から親フォルダを選んでください。";
+      if(!url.value.trim()||!dest.value.trim())return;
+      timer=setTimeout(async()=>{
+        const hint=await request("cloneTarget",{repo:dest.value});
+        if(ticket===revision){info.textContent=hint;ok.disabled=!!hint}
+      },150)
+    };
+    const dialog=modal("リポジトリをクローン",stack(title("クローンするリポジトリ"),url,title("保存先"),row(dest,choose),info),[ok]);
+    dialog.addEventListener("close",()=>clearTimeout(timer));
+    dest.oninput=validate;url.oninput=suggest;suggest();ctrlEnter(dest,()=>ok.click())
+  }
+  recent.onchange=async()=>{
+    const path=recent.value;if(!path)return;
+    try{
+      if(path==="__manage__"){
+        recent.value=currentRepo;
+        const list=stack(),dlg=modal("最近のリポジトリ",list);
+        for(const entry of stored){
+          const folder=entry.options.paths;
+          const item=row(code(folder),space(),btn("履歴から削除",async()=>{
+            histories(await request("forget",{repo:folder}));item.remove();
+            if(!list.childElementCount)dlg.close()
+          }));
+          list.append(item)
+        }
+        return
+      }
+      if(await request("exists",{repo:path}))return await refresh(path);
+      recent.value=currentRepo;
+      const old=stored.find(r=>r.options.paths===path)?.options;
+      const dlg=modal("ローカルリポジトリが見つかりません",code(path),[
+        btn("場所を再設定",()=>{dlg.close();return browse(path)}),btn("新しくクローン",()=>{dlg.close();clone(old?.source,path)}),
+        btn("設定を削除",async()=>{histories(await request("forget",{repo:path}));dlg.close()})])
+    }catch(e){fail(e)}
+  };
   async function lineStage(index,name){
     const lines=await request("lines",{index});
     const picks=lines.map(([id,sign,no,text])=>check(sign+" "+no+"　"+text));
@@ -154,8 +143,9 @@ function gitPage(){
       dlg.close();await change("stageLines","行単位のステージ",{index,name:name+"　"+selection.length+"行",selection})
     })])
   }
-  function upload(){
+  function upload(source=""){
     const src=pathCard("取り込み元"),dest=input("保存先の親フォルダ（空欄でリポジトリ直下）");
+    src.box.value=source;
     const dlg=modal("ファイル・フォルダの取り込み",stack(src,row(dest,btn("参照…",async()=>dest.value=await call("pick",{mode:"folder"})||dest.value)),
       muted("同名フォルダは取り込み元に合わせて同期します。取り込み元にないファイルは削除対象です。")),[primary("差分を確認",async()=>{
       const {destination,...groups}=await request("uploadPreview",{source:src.box.value,destination:dest.value});
@@ -164,123 +154,407 @@ function gitPage(){
       dlg.close();await change("upload","取り込みを実行",{destination,name:[src.box.value,"→ "+destination,...lines].join("\n")})
     })])
   }
-  function changes(group,items,stage=""){
-    const checks=items.map(()=>check(""));
-    if(stage)selection[group]=()=>checks.flatMap((c,i)=>c.box.checked?[i]:[]);
-    const click=async index=>{
-      const data=await request("diff",{group,index});
-      const area=stack();const dlg=modal(items[index][1],stack(muted(data.warning),area));
-      if(group==="work"){
-        const [type,path]=items[index],actions=row(btn("行を選んでステージ",()=>lineStage(index,path)));
-        if(type==="?"){
-          const ignore=(p,folder)=>btn((folder?"フォルダ":"ファイル")+"を無視",()=>{dlg.close();return change("ignore","無視ルールを追加",{path:p,folder,name:p})});
-          actions.append(ignore(path,false));if(path.includes("/"))actions.append(ignore(path.slice(0,path.lastIndexOf("/")),true))
-        }
-        area.append(actions)
-      }
-      for(const [name,rows] of data.files)area.append(title(name),diffTable(rows,name));
-    };
-    const table=columns(stage?["","種類","ファイル"]:["種類","ファイル"],items.map(([type,path],i)=>
-      [...(stage?[checks[i]]:[]),type,btn(path,()=>click(i),"ghost")]));
-    const label=stage==="stage"?"ステージ":"解除";
-    const report=btn("HTML出力",()=>saveDialog("Git差分の出力",extra=>request("report",{group,...extra}),false));
-    return stack(table,items.length>0&&end(report),stage&&end(btn("すべて選択",()=>checks.forEach(c=>c.box.checked=true)),
-      btn(label,()=>change(stage,label,{selection:checks.flatMap((c,i)=>c.box.checked?[i]:[])}))))
-  }
-  async function files(action,index,view){
-    view.replaceChildren(changes(action,await request(action,{index})))
-  }
+
   function render(d){
-    const branch=select(d.branches,d.branch),remote=select(d.remote),newBranch=input("新しいブランチ名"),memo=input("退避の件名");
-    head.replaceChildren(icon("code-branch"),branch,muted("↑ "+d.ahead+"　↓ "+d.behind),space());
-    head.append(btn("Explorer",()=>call("folder",{path:repo.value})),btn("VS Code",()=>request("code")));
-    branch.onchange=()=>change("switch","切り替え",{index:branch.selectedIndex,name:branch.value});
-    if(d.remote.length)head.append(remote,...["Fetch","Pull","Push"].map(label=>btn(label,()=>change(label.toLowerCase(),label,{index:remote.selectedIndex,name:remote.value}))));
-    const conflict=d.conflicts.map((v,index)=>row(v.パス,space(),...["現在","相手"].map((side,i)=>btn(side+"を採用",()=>change("resolve",side+"を採用",{index,name:v.パス,other:!!i})))));
-    if(d.ongoing)conflict.push(row(d.ongoing,...["--continue","--skip","--abort"].map(action=>btn(action,()=>change(action,action)))));
-    if(d.merging)conflict.push(btn("マージを中止",()=>change("abortMerge","マージを中止")));
-    const chosen=both=>{
-      const work=selection.work(),staged=both?selection.staged():[];
-      const name=[...work.map(i=>"作業ツリー　"+d.work[i][1]),...staged.map(i=>"ステージ済み　"+d.staged[i][1])].join("\n");
-      if(!name)throw Error("対象を選択してください。");
-      return {work,staged,both,name}
+    latest=d;previewToken++;
+    const key=currentRepo+"\n"+(d.branch||d.head);
+    if(branchKey!==key){remembered.clear();focusPath="";comparedBranch="";branchKey=key}
+    const branch=select(d.branches,d.branch),remote=select(d.remote,remoteName(d)),merging=d.merging.length>0,conflict=d.conflicts.length>0;
+    const blocked=conflict||merging||!!d.ongoing;
+    const action=!d.head||!d.branch||blocked?"fetch":!d.upstream?"push":d.behind?"pull":d.ahead?"push":"fetch";
+    sync.dataset.action=action;sync.dataset.sync=blocked||d.ahead&&d.behind?"attention":action!=="fetch"?"pending":"";
+    sync.replaceChildren(icon("arrows-rotate"),(action==="push"&&!d.upstream?"Publish Branch":action[0].toUpperCase()+action.slice(1))+" "+(remoteName(d)||""));
+    branch.onchange=()=>{
+      const name=branch.value,index=branch.selectedIndex;branch.value=d.branch;
+      if(name!==d.branch)change("switch","切り替え",{index,name}).catch(fail)
     };
-    const discard=both=>change("discard",both?"ステージも含めて破棄":"未ステージを破棄",chosen(both),d.branch||"HEAD");
-    work.replaceChildren(card(...conflict,
-      row(btn("ファイル取り込み",upload),space(),btn("未ステージを破棄",()=>discard(false)),btn("ステージも含めて破棄",()=>discard(true))),
-      el("div","split half",stack(title("未ステージ　"+d.work.length),changes("work",d.work,"stage")),
-        stack(title("ステージ済み　"+d.staged.length),changes("staged",d.staged,"unstage"))),
-      message,end(btn("直前を修正",()=>change("amend","直前のコミットを修正",{value:message.value,name:"ステージ済みの変更を含みます。空欄なら元のメッセージを維持します。"})),
-        btn("選択分をコミット",()=>change("selectedCommit","選択分をコミット",{...chosen(true),value:message.value})),primary("コミット",()=>change("commit","コミット",{value:message.value})))));
-    const detail=stack();
-    const base=input("基準のコミット ID"),target=input("比較先のコミット ID","HEAD");
-    const actions=select(["詳細を表示","cherry-pick","revert","Squash","Reset"]),path=input("ファイルの相対パス");
-    async function commitAction(c,index){
-      const name=c.ID+" "+c.件名;
-      if(!actions.selectedIndex){
-        const meta=await request("metadata",{index});
-        await files("commitFiles",index,detail);
-        detail.prepend(code(Object.entries(meta).map(([k,v])=>k+"　"+v).join("\n")),btn("IDをコピー",()=>call("clipboard",{text:c.ID})));
-        detail.scrollIntoView();return
+    branch.disabled=blocked;
+    const newBranch=btn("新規",()=>{
+      const field=input("新しいブランチ名");
+      const ok=primary("作成",()=>{dlg.close();return change("branch","ブランチ作成",{value:field.value})});
+      const dlg=modal("ブランチを作成して切り替え",field,[ok]);ctrlEnter(field,()=>ok.click())
+    });
+    newBranch.disabled=blocked||!d.head;
+    const more=el("details","gitActions",el("summary","","同期先を指定"),row(remote,...["Fetch","Pull","Push"].map(label=>btn(label,()=>{
+      const name=label==="Pull"?d.tracking:remote.value;
+      if(!name)throw Error("追跡先がありません。");
+      return change(label.toLowerCase(),label,{index:d.remote.indexOf(name),name})
+    }))));
+    remote.onchange=()=>{
+      const opts=stored.find(r=>r.options.paths===currentRepo)?.options;
+      fetchTime=Number(opts?.fetchTimes?.[remote.value]||(opts?.remote===remote.value?opts.fetched:0));
+      displayClock()
+    };
+    branchHead.replaceChildren(row(icon("code-branch"),branch,newBranch,btn("タグ",()=>openTags()),muted("↑ "+d.ahead+"　↓ "+d.behind),space(),
+      d.remote.length>0&&sync,clock,d.remote.length>0&&more,btn("Explorer",()=>call("folder",{path:currentRepo})),btn("VS Code",()=>request("code"))));
+
+    const area=stack(),bar=row(),warn=muted(""),output=primary("HTML出力",report);
+    const modules=stack(),pair=adjustable(modules,area,moduleWidth);
+    pair.onresizepane=ratio=>moduleWidth=ratio;
+    modules.classList.add("gitModuleList");modules.hidden=pair.children[1].hidden=true;pair.style.gridTemplateColumns="minmax(0,1fr)";
+    const fileTitle=title("変更ファイルを選択してください");fileTitle.classList.add("gitFilename");
+    preview.replaceChildren(row(btn("アップロード",()=>upload()),space(),output),fileTitle,bar,warn,pair);
+    let current,renderModules=false,selectedModule,nextFile=()=>{};
+    function hideModules(){
+      renderModules=false;modules.hidden=pair.children[1].hidden=true;modules.replaceChildren();pair.style.gridTemplateColumns="minmax(0,1fr)"
+    }
+    function empty(text){
+      previewToken++;current=null;fileTitle.textContent=text;area.replaceChildren();bar.replaceChildren();warn.textContent="";hideModules();update()
+    }
+    function showFiles(files,statuses,office){
+      const show=i=>{
+        selectedModule=files[i][0];
+        area.replaceChildren(...(office?[title(selectedModule)]:[]),diffTable(files[i][1],selectedModule))
+      };
+      if(!office||!files.length){
+        hideModules();
+        if(files.length)show(0);else area.replaceChildren(muted("表示できる差分はありません。"));
+        return
       }
-      const label=actions.value;
-      if(label==="Reset"||label==="Squash"){
-        const reset=label==="Reset",field=reset?select(["soft","mixed","hard"]):input("新しいメッセージ",c.件名,true);
-        const dlg=modal(label,stack(code(name),muted(reset?"hard は作業ツリーの変更も失います。":"選択位置から HEAD までをまとめます。"),field),[primary("確認",()=>{
-          dlg.close();return change(label.toLowerCase(),label+" を実行",{index,name,mode:field.value,value:field.value},d.branch||"HEAD")
-        })]);return
+      const only=check("差分のみ表示"),list=el("div","gitFileList");
+      const fill=()=>{
+        list.replaceChildren();
+        files.forEach(([name],i)=>{
+          if(only.box.checked&&statuses[i]==="同一")return;
+          const b=btn(statuses[i]+"　"+name,()=>{
+            list.querySelector(".active")?.classList.remove("active");b.classList.add("active");show(i)
+          },"ghost");
+          b.dataset.changed=statuses[i]!=="同一";list.append(b)
+        });
+        area.replaceChildren(muted("差分のあるOffice内ファイルはありません。"));
+        (list.querySelector("[data-changed=true]")||list.firstChild)?.click()
+      };
+      modules.replaceChildren(muted("Office内ファイル"),only,list);
+      modules.hidden=pair.children[1].hidden=false;
+      if(!renderModules){
+        pair.style.gridTemplateColumns="minmax(0,"+moduleWidth+"fr) 10px minmax(0,"+(1-moduleWidth)+"fr)";
+        if(motion())pair.animate([{gridTemplateColumns:"minmax(0,0fr) 10px minmax(0,1fr)"},{gridTemplateColumns:pair.style.gridTemplateColumns}],{duration:175,easing:"cubic-bezier(.65,0,.35,1)"})
       }
-      const parents=(await request("metadata",{index})).親コミット.split(" ");
-      const apply=parent=>change(label,label,{index,name:name+(parent?"　親 "+parent:""),parent});
-      if(parents.length<=1)return apply();
-      const parent=select(parents),dlg=modal("基準にする親コミット",parent,[primary("確認",()=>{dlg.close();return apply(parent.selectedIndex+1)})])
+      renderModules=true;only.box.onchange=fill;fill()
+    }
+    async function view(group,index,name,actions=[]){
+      const id=++previewToken;
+      current={group,index,name,actions};selectedModule=null;
+      fileTitle.textContent=name;warn.textContent="";area.replaceChildren(muted("差分を読み込んでいます…"));
+      bar.replaceChildren(...actions,space(),btn("次のファイル",()=>nextFile()));
+      update();
+      if(index==null){area.replaceChildren(muted("双方で削除されています。"));return}
+      try{
+        const data=await request("diff",{group,index});
+        if(id!==previewToken)return;
+        warn.textContent=data.warning;showFiles(data.files,data.statuses,data.office)
+      }catch(e){if(id===previewToken){hideModules();area.replaceChildren(muted(e.message))}}
+    }
+    refreshView=()=>{if(current)view(current.group,current.index,current.name,current.actions)};
+    function itemsList(group,items){
+      const list=el("div","gitFileList");
+      let selected=0;
+      items.forEach(([type,name],index)=>{
+        const b=btn(type+"　"+name,()=>{
+          list.querySelector(".active")?.classList.remove("active");b.classList.add("active");selected=index;
+          nextFile=()=>list.children[(selected+1)%items.length].click();return view(group,index,name)
+        },"ghost");
+        list.append(b)
+      });
+      if(items.length)list.firstChild.click();else empty("変更がありません。");
+      return list
+    }
+    async function report(){
+      let options={group:current?.group,module:selectedModule};
+      if(t.index===0&&current?.group!=="conflict"){
+        options={group:"selected",combined:[],staged:[],module:selectedModule};
+        for(const r of entries){
+          if(!r.mark.checked||r.conflict!=null)continue;
+          if(r.mark.indeterminate||r.index==null)options.staged.push(r.staged);
+          else options.combined.push(r.index)
+        }
+        if(!options.combined.length&&!options.staged.length)throw Error("コミット対象を選択してください。")
+      }
+      const name=await request("reportName");
+      officeExport("Git差分の出力",params=>request("report",{...options,...params}),{html:true,name,asFile:true})
+    }
+    const entries=d.rows,changeList=el("div","gitFileList"),query=input("ファイル名・パスで絞り込み");
+    const filters=["コミット対象","コミット対象外","新規ファイル","変更ファイル","削除ファイル"].map(s=>check(s));
+    const filterBox=stack(query,row(...filters),btn("フィルターを解除",()=>{query.value="";filters.forEach(c=>c.box.checked=false);filter()}));
+    filterBox.classList.add("gitFilter");filterBox.hidden=true;
+    const toggleFilter=btn("絞り込み",()=>{
+      const show=filterBox.hidden;
+      if(!motion())filterBox.hidden=!show;
+      else{
+        filterBox.hidden=false;
+        const animation=filterBox.animate([{maxHeight:"0px",opacity:0},{maxHeight:filterBox.scrollHeight+"px",opacity:1}],
+          {duration:170,direction:show?"normal":"reverse",easing:"cubic-bezier(.65,0,.35,1)"});
+        animation.onfinish=()=>filterBox.hidden=!show
+      }
+    });
+    function selected(){
+      const work=[],staged=[],names=[];
+      for(const item of entries)if(item.mark.checked&&item.conflict==null){
+        names.push(item.path);
+        if(!item.mark.indeterminate&&item.work!=null)work.push(item.work);
+        if(item.staged!=null)staged.push(item.staged)
+      }
+      return {work,staged,name:names.join("\n")}
+    }
+    const commit=primary("コミット",()=>change("selectedCommit",merging?"マージを確定":"選択分をコミット",
+      {...selected(),value:[subject.value.trim(),message.value.trim()].filter(Boolean).join("\n\n")}));
+    function update(){
+      const n=entries.filter(r=>r.mark?.checked&&r.conflict==null).length;
+      commit.textContent=merging?"マージを確定":n?n+" 件をコミット":"コミット";
+      commit.disabled=conflict||!!d.ongoing||(merging?entries.some(r=>r.staged!=null&&!r.mark.checked):!n||!subject.value.trim());
+      output.disabled=t.index===0&&current?.group!=="conflict"?!n:!current
+    }
+    subject.oninput=update;
+    subject.onkeydown=message.onkeydown=e=>{if(e.ctrlKey&&e.key==="Enter"){e.preventDefault();commit.click()}};
+    function filter(){
+      const counts=[0,0,0,0,0],enabled=filters.map(c=>c.box.checked);
+      for(const r of entries){
+        const chosen=r.mark.checked?0:1,type=["?","A"].includes(r.kind)?2:r.kind==="D"?4:3;
+        counts[chosen]++;counts[type]++;
+        r.tr.hidden=!r.path.toLowerCase().includes(query.value.toLowerCase())||enabled.some((v,i)=>v&&i<2)&&!enabled[chosen]||enabled.slice(2).some(Boolean)&&!enabled[type]
+      }
+      filters.forEach((c,i)=>{
+        if(!c.querySelector("small"))c.append(el("small"));
+        c.lastChild.textContent="("+counts[i]+")";c.title=counts[i]+" 件"
+      });
+      if(!entries.some(r=>r.path===focusPath&&!r.tr.hidden)){
+        const first=entries.find(r=>!r.tr.hidden);
+        if(first)choose(first);else empty("条件に一致するファイルがありません。")
+      }
+      update()
+    }
+    filters.forEach(c=>c.box.onchange=filter);query.oninput=filter;
+    function choose(r){
+      focusPath=r.path;
+      for(const item of entries)item.tr.classList.toggle("active",item===r);
+      nextFile=()=>{const visible=entries.filter(x=>!x.tr.hidden);if(visible.length)choose(visible[(visible.indexOf(r)+1)%visible.length])};
+      if(r.conflict!=null){
+        const index=r.conflict,c=d.conflicts[index];
+        const adopt=(name,other)=>btn(name,()=>change("resolve",name,{index,name:r.path,other}));
+        const names=d.ongoing==="rebase"?["積み直し先","適用中のコミット"]:["現在","相手"];
+        return view("conflict",r.index,r.label,[adopt(names[0]+(c.現在?"を採用":"の削除を採用"),false),
+          adopt(names[1]+(c.相手?"を採用":"の削除を採用"),true),btn("編集",()=>request("editConflict",{index})),
+          btn("編集内容で解決",()=>change("resolveEdited","競合を解決",{index,name:r.path}))])
+      }
+      const modes=[r.index!=null&&["全体","combined",r.index],r.staged!=null&&["ステージ済み","staged",r.staged],r.work!=null&&["未ステージ","work",r.work]].filter(Boolean);
+      const picker=select(modes.map(x=>x[0])),buttons=[];
+      if(modes.length>1)buttons.push(picker);
+      if(r.work!=null)buttons.push(btn("行を選んでステージ",()=>lineStage(r.work,r.path)));
+      picker.onchange=()=>{const [,group,index]=modes[picker.selectedIndex];return view(group,index,r.label,buttons)};
+      return picker.onchange()
+    }
+    function menu(r){
+      const operations=stack(...[[currentRepo.replace(/[\\/]$/,"")+"\\"+r.path.replaceAll("/","\\"),"ファイルのパス"],[r.path,"相対パス"]].map(([text,name])=>
+        btn(name+"をコピー",()=>{dlg.close();return call("clipboard",{text})})));
+      if(r.kind==="?"){
+        const parts=r.path.split("/");
+        while(parts.length){
+          const path=parts.join("/"),folder=path!==r.path;
+          operations.append(btn(path+(folder?"/":"")+" を無視",()=>{dlg.close();return change("ignore","無視ルールを追加",{path,folder,name:path})}));
+          parts.pop()
+        }
+      }
+      const dlg=modal("ファイルの操作",operations)
+    }
+    for(const r of entries){
+      const mark=r.mark=check("").box,prior=remembered.get(r.path);
+      mark.disabled=r.conflict!=null;mark.checked=!mark.disabled&&prior!==false;
+      mark.indeterminate=mark.checked&&r.work!=null&&r.staged!=null&&r.index!=null&&prior!==true;
+      mark.setAttribute("aria-label",r.path+" をコミット対象にする");
+      mark.title=mark.indeterminate?"ステージ済みの内容のみ選択中。クリックで変更全体を選択します。":"";
+      mark.onchange=()=>{
+        if(mark.title){mark.checked=true;mark.title=""}
+        remembered.set(r.path,mark.checked);filter()
+      };
+      const b=btn(r.label,()=>choose(r),"ghost fill gitName");b.title=r.label;
+      const [glyph,state]=({M:["pen-to-square","変更"],U:["circle-exclamation","競合"],A:["square-plus","追加"],D:["square-minus","削除"],
+        "?":["circle-question","未追跡"],R:["right-left","名前の変更"],C:["copy","コピー"],T:["file-code","種類の変更"]})[r.kind]||["file-lines",r.kind];
+      const badge=el("span","gitKind",icon(glyph));
+      badge.dataset.kind=r.kind;badge.title=state;badge.setAttribute("aria-label",state);
+      r.tr=row(mark,b,badge);r.tr.oncontextmenu=e=>{e.preventDefault();menu(r)};
+      b.onkeydown=e=>{
+        if(e.key===" "){e.preventDefault();mark.click()}
+        if(["ArrowDown","ArrowUp"].includes(e.key)){
+          const visible=entries.filter(x=>!x.tr.hidden),next=visible[visible.indexOf(r)+(e.key==="ArrowDown"?1:-1)];
+          if(next){e.preventDefault();next.tr.querySelector("button").focus();choose(next)}
+        }
+      };
+      changeList.append(r.tr)
+    }
+    function bulk(yes){
+      for(const r of entries)if(!r.mark.disabled&&!r.tr.hidden){
+        r.mark.checked=yes;r.mark.indeterminate=false;r.mark.title="";remembered.set(r.path,yes)
+      }
+      filter()
+    }
+    const discard=both=>{
+      const data=selected();
+      if(!both)data.staged=[];
+      if(!data.work.length&&!data.staged.length)throw Error("変更ファイルを選択してください。");
+      data.name+="\n未追跡の対象ファイルは削除されます。";
+      return change("discard",both?"ステージも含めて破棄":"未ステージを破棄",{...data,both},d.branch||"HEAD")
+    };
+    const controls=el("details","gitActions",el("summary","","選択した変更の操作"),row(
+      btn("ステージ",()=>change("stage","ステージ",{selection:selected().work,name:selected().name})),
+      btn("解除",()=>change("unstage","解除",{selection:selected().staged,name:selected().name})),
+      btn("未ステージを破棄",()=>discard(false)),btn("ステージも含めて破棄",()=>discard(true)),
+      btn("直前を修正",()=>change("amend","直前のコミットを修正",{value:[subject.value,message.value].filter(Boolean).join("\n\n"),name:"ステージ済みの変更を含みます。空欄は元のメッセージを維持します。"}))));
+    work.replaceChildren(row(btn("全て選択",()=>bulk(true)),btn("全て解除",()=>bulk(false)),toggleFilter),filterBox,
+      changeList,controls,subject,message,commit);
+    if(merging)work.append(btn("マージを中止",()=>change("abortMerge","マージを中止")));
+    if(d.ongoing)work.append(row(d.ongoing,...[["続行","--continue"],["スキップ","--skip"],["中止","--abort"]].map(([name,op])=>{
+      const b=btn(name,()=>change(op,name));b.disabled=op==="--continue"&&conflict;return b
+    })));
+    work.ondragover=e=>{e.preventDefault();work.classList.add("gitDrop")};
+    work.ondragleave=()=>work.classList.remove("gitDrop");
+    work.ondrop=async e=>{
+      work.classList.remove("gitDrop");e.preventDefault();
+      if(e.dataTransfer.files.length===1)upload(await call("drop",{},Array.from(e.dataTransfer.files)));
+      else toast("ファイルまたはフォルダを1件ずつ指定してください。")
+    };
+    work.onshow=()=>{
+      const selected=entries.find(r=>r.path===focusPath&&!r.tr.hidden)||entries.find(r=>!r.tr.hidden);
+      if(selected)choose(selected);else empty("変更はありません。")
+    };
+
+    const base=input("基準のコミット ID","HEAD^"),target=input("比較先のコミット ID","HEAD"),path=input("ファイルの相対パス");
+    const historyList=el("div","gitFileList gitResizable"),files=stack(),revision=input("コミット ID・ブランチ名・タグ名","HEAD");
+    const tagTarget=input("対象コミット","HEAD"),tag=input("タグ名"),note=input("注釈（任意）","",true);
+    let historyIndex=0,historyVersion=0;
+    async function between(){
+      const changes=await request("between",{base:base.value,target:target.value});
+      files.replaceChildren(muted(base.value+" → "+target.value),itemsList("between",changes))
+    }
+    async function operate(action,id=revision.value){
+      const info=await request("revision",{revision:id}),name=info.id;
+      const apply=(extra={},required)=>change(action,action+" を実行",{name,revision:info.id,...extra},required);
+      if(action==="reset"||action==="squash"){
+        const reset=action==="reset",field=reset?select(["soft","mixed","hard"]):input("新しいコミットメッセージ","",true);
+        const dlg=modal(reset?"Reset":"Squash",stack(code(name),muted(reset?"Soft は HEAD、Mixed はさらにステージ、Hard は作業ツリーも変更します。Hard では衝突する未追跡ファイルも失われます。":"指定したコミットから HEAD までをまとめます。"),field),[
+          primary("確認",()=>{dlg.close();return apply({mode:field.value,value:field.value},d.branch||"HEAD")})]);
+        return
+      }
+      if(info.parents.length<2)return apply();
+      const parent=select(info.parents);
+      const dlg=modal("基準にする親コミット",parent,[primary("確認",()=>{dlg.close();return apply({name:name+"　親 "+parent.value,parent:parent.selectedIndex+1})})])
+    }
+    async function metadata(c,index){
+      const meta=await request("metadata",{index});
+      const action=await call("commitWindow",{title:"コミット "+c.ID.slice(0,8),fields:meta,dark:body.classList.contains("dark")});
+      if(!action)return;
+      if(latest!==d||active||topDialog())return toast("現在の履歴からコミットを選び直してください。","WARNING");
+      openPage("git");if(t.index!==1)t.show(1);
+      if(action==="compare"){base.value=c.ID;target.value="HEAD";return between()}
+      if(action==="tag")return openTags(c.ID);
+      return operate(action,c.ID)
+    }
+    async function selectCommit(c,index){
+      const seq=++historyVersion;
+      revision.value=tagTarget.value=c.ID;historyIndex=index;
+      historyList.querySelector(".active")?.classList.remove("active");historyList.children[index]?.classList.add("active");
+      const changes=await request("commitFiles",{index});
+      if(seq!==historyVersion||latest!==d||t.index!==1)return;
+      files.replaceChildren(row(btn("コミットの詳細",()=>metadata(c,index)),muted(changes.length+" ファイル")),itemsList("commitFiles",changes))
+    }
+    function logList(commits){
+      d.commits=commits;historyList.replaceChildren();
+      commits.forEach((c,index)=>{
+        const b=btn(c.件名,()=>selectCommit(c,index),"ghost gitHistoryItem");
+        b.append(muted(c.ID.slice(0,8)+"　"+c.作成者),muted(c.日時));b.title=c.ID;
+        b.ondblclick=()=>metadata(c,index).catch(fail);
+        historyList.append(b)
+      });
+      if(commits.length)historyList.children[Math.min(historyIndex,commits.length-1)].click();
+      else{files.replaceChildren();empty("履歴はありません。")}
     }
     async function log(file){
-      const commits=await request("log",{path:file,target:target.value});
-      render({...d,commits});t.show(1);
-      history.querySelector("[data-log]").value=file;
+      const id=++historyVersion;
+      historyList.replaceChildren(muted("履歴を読み込んでいます…"));files.replaceChildren();empty();
+      try{
+        const results=await request("log",{target:target.value,path:file});
+        if(id!==historyVersion||latest!==d)return;
+        historyMode.textContent=file?"ファイル履歴　"+file:"通常履歴";historyIndex=0;
+        d.commits=results;
+        if(t.index===1)logList(results)
+      }catch(err){if(id===historyVersion)historyList.replaceChildren(muted(err.message))}
     }
-    path.dataset.log="";
-    history.replaceChildren(card(row(base,target,btn("比較",async()=>detail.replaceChildren(changes("between",await request("between",{base:base.value,target:target.value}))))),
-      row(path,btn("ファイル履歴",()=>log(path.value)),btn("通常履歴",()=>log(""))),
-      row("コミット ID をクリックしたとき",actions),columns(["コミット","日時","作成者","件名"],d.commits.map((c,i)=>[btn(c.ID.slice(0,8),()=>commitAction(c,i)),c.日時,c.作成者,c.件名])),detail));
-    const tag=input("タグ名"),note=input("注釈（任意）"),commit=select(d.commits.map(c=>c.ID.slice(0,8)+" "+c.件名));
-    commit.className="fill";
-    tags.replaceChildren(card(row(commit,tag,note,primary("タグを作成",()=>change("tag","タグを作成",{index:commit.selectedIndex,value:tag.value,note:note.value}))),
-      columns(["名前","種類","件名",""],d.tags.map((v,i)=>[v.名前,v.種類,v.件名,d.remote.length?btn("送信",()=>change("tagPush","タグを送信",{index:i,remote:remote.selectedIndex,name:v.名前+" → "+remote.value})):""]))));
-    const refs=select(d.refs),area=stack();
-    branches.replaceChildren(card(row(newBranch,btn("作成",()=>change("branch","ブランチ作成",{value:newBranch.value}))),
-      row(title(d.branch||"HEAD"),"→",refs,space(),btn("リベース",()=>change("rebase","リベース",{index:refs.selectedIndex,name:refs.value})),btn("マージ",()=>change("merge","マージ",{index:refs.selectedIndex,name:refs.value})),primary("比較",()=>files("branchFiles",refs.selectedIndex,area))),area));
-    const branchName=input("変更後の名前・チェックアウト先"),force=check("未マージでも削除");
-    const refAction=(action,label,value)=>change(action,label,{index:refs.selectedIndex,name:refs.value,value,force:force.box.checked},action==="deleteBranch"?refs.value:undefined);
-    branches.firstChild.append(row(branchName,btn("名前を変更",()=>refAction("rename","名前を変更",branchName.value)),
-      btn("追跡を開始",()=>refAction("track","リモートをチェックアウト",branchName.value))),
-      row(force,btn("ローカルを削除",()=>refAction("deleteBranch",force.box.checked?"強制削除":"ブランチを削除")),
+    const actions=el("details","gitActions",el("summary","","コミットの操作"),revision,row(...["cherry-pick","revert","squash","reset"].map(a=>btn(a,()=>operate(a)))));
+    const historyMode=muted("通常履歴");
+    history.replaceChildren(row(base,target,btn("比較",between)),historyMode,row(path,btn("ファイル履歴",()=>log(path.value)),btn("通常履歴",()=>{path.value="";return log("")})),actions,historyList,files);
+    history.onshow=()=>{if(!path.value)path.value=focusPath;if(d.commits)logList(d.commits);else log("")};
+    const refs=select([]),summary=muted(""),branchFiles=stack(),branchName=input("新しい名前・チェックアウト先"),force=check("未マージでも削除");
+    refs.add(new Option("比較するブランチを選択",""));
+    d.refs.forEach((v,i)=>{if(i!==d.currentRef)refs.add(new Option(v,String(i)))});
+    if(comparedBranch&&d.refs.includes(comparedBranch))refs.value=String(d.refs.indexOf(comparedBranch));
+    const refAction=(action,label,value)=>change(action,label,{index:Number(refs.value),name:d.refs[refs.value],value,force:force.box.checked},action==="deleteBranch"?d.refs[refs.value]:undefined);
+    const merge=primary("現在のブランチにマージ",()=>refAction("merge","マージ")),rebase=btn("Rebase",()=>refAction("rebase","リベース"));
+    const local=row(btn("名前を変更",()=>refAction("rename","名前を変更",branchName.value)),force,
+      btn("ローカルを削除",()=>refAction("deleteBranch",force.box.checked?"強制削除":"ブランチを削除")));
+    const tracking=row(btn("追跡を開始",()=>refAction("track","リモートをチェックアウト",branchName.value)),
       btn("リモートを削除",async()=>{
-        const index=refs.selectedIndex,name=await request("remotePreview",{index});
-        await change("remoteDelete","リモートブランチを削除",{index,name},name)
-      })));
-    const items=stack(),untracked=check("未追跡を含む",true),restoreIndex=check("ステージ状態も復元",true);
-    stash.replaceChildren(card(row(memo,untracked,primary("変更を退避",()=>change("stash","変更を退避",{value:memo.value,untracked:untracked.box.checked}))),restoreIndex,
-      ...d.stash.map((s,i)=>row(btn(s.参照,()=>files("stashFiles",i,items)),s.件名,space(),btn("復元",()=>change("restore","退避を復元",{index:i,name:s.件名,restoreIndex:restoreIndex.box.checked})),btn("削除",()=>change("drop","退避を削除",{index:i,name:s.参照+" "+s.件名},s.参照)))),items))
+        const index=Number(refs.value),name=await request("remotePreview",{index});
+        return change("remoteDelete","リモートブランチを削除",{index,name},name)
+      }));
+    branches.replaceChildren(refs,summary,branchFiles,row(merge,rebase),branchName,local,tracking);
+    async function compareBranch(){
+      const id=refs.value;comparedBranch=d.refs[id]||"";
+      tracking.hidden=!id||d.localRefs[id];local.hidden=!id||!d.localRefs[id];branchName.hidden=!id;
+      merge.disabled=rebase.disabled=true;branchFiles.replaceChildren();summary.textContent="";
+      if(!id)return empty("比較するブランチを選択してください。");
+      const comparison=await request("branchFiles",{index:Number(id),summary:true});
+      if(id!==refs.value||latest!==d||t.index!==2)return;
+      merge.disabled=rebase.disabled=!comparison.behind||blocked||d.work.some(([type])=>type!=="?")||d.staged.length>0;
+      summary.textContent="現在のみ "+comparison.ahead+" 件 ／ 比較先のみ "+comparison.behind+" 件";
+      branchFiles.replaceChildren(itemsList("branchFiles",comparison.rows))
+    }
+    branches.onshow=refs.onchange=()=>compareBranch().catch(fail);
+    const memo=input("退避の件名"),untracked=check("未追跡ファイルも含める"),restoreIndex=check("ステージ状態も復元",true);
+    const put=primary("変更を退避",()=>change("stash","変更を退避",{value:memo.value,untracked:untracked.box.checked}));
+    function canStash(){put.disabled=blocked||!d.head||(!d.staged.length&&!d.work.some(([kind])=>kind!=="?"||untracked.box.checked))}
+    untracked.box.onchange=canStash;canStash();ctrlEnter(memo,()=>put.click());
+    const stashFiles=stack(),stashList=el("div","gitFileList");
+    let stashVersion=0;
+    function fillStash(){
+      stashList.replaceChildren();
+      d.stash.forEach((s,index)=>{
+      const b=btn(s.参照+"　"+s.件名,async()=>{
+        const id=++stashVersion;
+        stashList.querySelector(".active")?.classList.remove("active");b.classList.add("active");
+        const values=await request("stashFiles",{index});
+        if(id!==stashVersion||t.index!==3||latest!==d)return;
+        const restore=btn("復元",()=>change("restore","退避を復元",{index,name:s.件名,restoreIndex:restoreIndex.box.checked}));
+        restore.disabled=blocked;
+        stashFiles.replaceChildren(row(restore,btn("削除",()=>change("drop","退避を削除",{index,name:s.参照+" "+s.件名},s.参照))),itemsList("stashFiles",values))
+      },"ghost");
+      b.title=s.ID;stashList.append(b)
+      })
+    }
+    stash.replaceChildren(stashList,restoreIndex,stashFiles,memo,row(untracked,put));
+    stash.onshow=async()=>{
+      if(!d.stash){
+        stashList.replaceChildren(muted("退避を読み込んでいます…"));
+        try{d.stash=await request("stashList")}
+        catch(err){stashList.replaceChildren(muted(err.message));return}
+        if(latest!==d)return;
+        fillStash()
+      }
+      if(t.index!==3)return;
+      if(stashList.firstChild)stashList.firstChild.click();else empty("退避はありません。")
+    };
+    function openTags(id="HEAD"){
+      tagTarget.value=id;
+      const dlg=modal("タグ",stack(tagTarget,tag,note,primary("タグを作成",()=>{
+        dlg.close();return change("tag","タグを作成",{revision:tagTarget.value,value:tag.value,note:note.value})
+      }),columns(["名前","種類","件名",""],d.tags.map((v,i)=>[v.名前,v.種類,v.件名,d.remote.length?btn("送信",()=>{
+        dlg.close();return change("tagPush","タグを送信",{index:i,remote:remote.selectedIndex,name:v.名前+" → "+remote.value})
+      }):""]))));
+      tag.focus()
+    }
+    t.panels[t.index].onshow?.();update()
   }
-  const browse=async()=>{const path=await call("pick",{mode:"folder"});if(path){repo.value=path;await refresh()}};
-  const clone=()=>{
-    const url=input("URL または共有パス"),dest=input("保存先（新しいフォルダ）");
-    const browse=btn("親フォルダを選択",async()=>{
-      const parent=await call("pick",{mode:"folder"});
-      if(!parent)return;
-      const name=url.value.trim().split(/[?#]/)[0].replace(/[\\/]+$/,"").split(/[\\/:]/).pop().replace(/\.git$/i,"").replace(/[<>"|*]/g,"_").replace(/[. ]+$/,"");
-      dest.value=parent+"\\"+name
-    });
-    const dialog=modal("クローン",stack(url,row(dest,browse)),[primary("クローン",async()=>{repo.value=dest.value;dialog.close();await change("clone","クローン",{value:url.value})})])
-  };
-  const recent=async()=>{
-    const list=await call("history",{page:"git"});
-    const dlg=modal("最近のリポジトリ",list.length?stack(...list.map(r=>btn(r.options.paths,()=>{dlg.close();repo.value=r.options.paths;return refresh()}))):muted("履歴はありません。"),
-      [btn("履歴を消去",async()=>{if(await confirmAction("消去","Git の履歴を消去しますか？")){await call("history",{page:"git",record:[]});dlg.close()}})])
-  };
-  const group=stack(row(repo,btn("最近の場所",recent),btn("参照…",browse),btn("クローン",clone),primary("更新",refresh)),head,t);
-  group.classList.add("fill");return group
+  window.addEventListener("preferences",e=>{
+    if(e.detail.シートを含む!==prefs.シートを含む||e.detail.VBA保存差分を無視!==prefs.VBA保存差分を無視)refreshView?.()
+  });
+  return group
 }
 boot().catch(fail);

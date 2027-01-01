@@ -73,18 +73,16 @@ function makeSidebar(){
   const gear=button("設定","gear",()=>{
     stopGear();
     stopGear=tween(1650,t=>gear.firstChild.style.transform="rotate("+(360*t*t*(3-2*t))+"deg)");
-    settings()
+    return openSettings()
   });
-  const mode=button("外観モード","sun",()=>persist({外観:body.classList.contains("dark")?"light":"dark"}));
-  tools.append(gear,mode,button("使い方・CLI","circle-question",()=>modal("使い方・CLI",
-    stack(title("DIVE  "+init.version),muted("Development, Inspection & Versioning Environment"),viewer(init.help.join("\n"))))),
-    el("div","version","v"+init.version));
-  function swap(dark){
+  const mode=button("外観モード","sun",()=>persist({外観:body.classList.contains("dark")?"light":"dark"},true));
+  tools.append(gear,mode,button("使い方・CLI","circle-question",openHelp),el("div","version","v"+init.version));
+  function swap(dark,reveal){
     const key=dark?"moon":"sun",prev=mode.firstChild;
     mode.setAttribute("aria-description",dark?"現在はダークモード":"現在はライトモード");
     if(prev.dataset.icon===key)return;
     const next=icon(key);mode.prepend(next);
-    if(!motion()||!selected){prev.remove();return}
+    if(!motion()||!selected||!reveal){prev.remove();return}
     const frames=incoming=>Array.from({length:24},(_,i)=>{
       const p=i/23,a=incoming?p:1-p;
       return {transform:"rotate("+(90*(incoming?p-1:p))+"deg) scale("+(.5+.5*a)+")",opacity:a*a,filter:"blur("+(2*(1-a))+"px)"}
@@ -115,7 +113,7 @@ function makeSidebar(){
     toggle.classList.toggle("pinned",fixed);
     if(open&&!fixed)toggle.firstChild.style.transform="rotate(32deg)";
     const start=current,end=open?width:68;
-    if(first||start===end)layout(end);else stopWidth=tween(220,t=>layout(start+(end-start)*t),cubic);
+    if(!save||first||start===end)layout(end);else stopWidth=tween(220,t=>layout(start+(end-start)*t),cubic);
     if(save&&prefs.サイドバー固定!==fixed){
       prefs.サイドバー固定=fixed;
       call("settings",{settings:{サイドバー固定:fixed}}).catch(async err=>{
@@ -126,7 +124,7 @@ function makeSidebar(){
   }
   function cycle(){setMode(!pinned,expanded&&!pinned)}
   bar.onpointerenter=()=>clearTimeout(autoClose);bar.onpointerleave=later;
-  bar.ondblclick=e=>{if(!e.target.closest("button"))cycle()};
+  bar.ondblclick=e=>{if(!e.target.closest("button,.brand"))cycle()};
   function closeMenu(){menu?.remove();menu=null;later()}
   bar.oncontextmenu=e=>{
     e.preventDefault();hideTip();closeMenu();clearTimeout(autoClose);
@@ -136,6 +134,15 @@ function makeSidebar(){
     body.append(menu);
     menu.style.left=Math.min(e.clientX,innerWidth-menu.offsetWidth)+"px";
     menu.style.top=Math.min(e.clientY,innerHeight-menu.offsetHeight)+"px";
+    menu.setAttribute("role","menu");
+    for(const b of menu.children)b.setAttribute("role","menuitem");
+    menu.onkeydown=key=>{
+      const items=Array.from(menu.children),i=items.indexOf(document.activeElement);
+      const n={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:items.length-1}[key.key];
+      if(n!==undefined){key.preventDefault();items[(n+items.length)%items.length].focus()}
+      else if(key.key==="Tab")closeMenu()
+    };
+    animate(menu,[{opacity:0},{opacity:1}],175);
     menu.firstChild.focus()
   };
   document.addEventListener("pointerdown",e=>{if(menu&&!menu.contains(e.target))closeMenu()},true);
@@ -153,17 +160,17 @@ function makeSidebar(){
     drag.moving=true;list.classList.add("dragging");
     const r=bar.getBoundingClientRect(),y=e.clientY-list.getBoundingClientRect().top,max=buttons.at(-1).offsetTop;
     const inside=e.clientX>=r.left&&e.clientX<r.right&&y>=0&&y<max+44;
-    drag.target=inside?buttons.reduce((a,b)=>Math.abs(b.offsetTop+22-y)<Math.abs(a.offsetTop+22-y)?b:a):null;
+    drag.target=inside?buttons.filter(enabled).reduce((a,b)=>!a||Math.abs(b.offsetTop+22-y)<Math.abs(a.offsetTop+22-y)?b:a,null):null;
     list.style.cursor=inside?"grabbing":"not-allowed";
     buttons.forEach(b=>b.classList.toggle("candidate",b===drag.target));
     place(Math.round(Math.max(0,Math.min(max,y-drag.offset))))
   }
   function release(commit){
     if(!drag)return;
-    const target=commit&&drag.target,id=drag.id;
+    const target=commit&&(drag.moving?drag.target:drag.pressed),id=drag.id;
     drag=null;list.classList.remove("dragging");list.style.cursor="";
     if(list.hasPointerCapture(id))list.releasePointerCapture(id);
-    if(target&&target!==selected){target.focus({preventScroll:true});openPage(target.dataset.page)}
+    if(target&&enabled(target)){target.focus({preventScroll:true});target.click()}
     else selectPage(page);
     later()
   }
@@ -173,7 +180,9 @@ function makeSidebar(){
     const onPlate=y>=top&&y<top+44;
     if(!onPlate&&e.target.closest("button")!==selected)return;
     e.preventDefault();stopSlide();clearTimeout(autoClose);
-    drag={id:e.pointerId,x:e.clientX,y:e.clientY,offset:y-(onPlate?top:selected.offsetTop)};
+    const pressed=e.target.closest("button")||selected;
+    if(!enabled(pressed))return;
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,offset:y-(onPlate?top:selected.offsetTop),pressed};
     list.setPointerCapture(e.pointerId)
   };
   list.onpointermove=e=>{if(drag&&e.pointerId===drag.id){if(e.buttons&1)move(e);else release(false)}};
@@ -181,24 +190,12 @@ function makeSidebar(){
   list.onlostpointercapture=list.onpointercancel=()=>release(false);
   window.addEventListener("blur",()=>{release(false);closeMenu()});
   window.addEventListener("keydown",e=>{if(e.key==="Escape"){release(false);closeMenu()}});
-  bar.addEventListener("pointerdown",e=>{
-    hideTip();
-    const b=e.target.closest("button");if(!b||e.button||!motion())return;
-    function tap(pressed){
-      const from=parseFloat(getComputedStyle(b).scale)||1,to=pressed ? .97 : 1;
-      b.getAnimations().filter(a=>a.id==="tap").forEach(a=>a.cancel());
-      const w=Math.sqrt(325);
-      b.animate(Array.from({length:28},(_,i)=>{
-        const t=.45*i/27;
-        return {scale:to+(from-to)*Math.exp(-15*t)*(Math.cos(w*t)+15/w*Math.sin(w*t))}
-      }),{id:"tap",duration:450,fill:pressed?"forwards":"none"})
-    }
-    tap(true);
-    const end=()=>{tap(false);for(const k of ["pointerup","pointercancel","blur"])window.removeEventListener(k,end)};
-    for(const k of ["pointerup","pointercancel","blur"])window.addEventListener(k,end)
-  },true);
-  return {selectPage,update(dark){
+  const enabled=b=>!b.disabled&&!b.hidden&&b.offsetHeight>0&&getComputedStyle(b).visibility!=="hidden";
+  new MutationObserver(()=>{if(drag&&!enabled(drag.pressed))release(false)})
+    .observe(bar,{subtree:true,attributes:true,attributeFilter:["disabled","hidden"]});
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)release(false)});
+  return {selectPage,update(dark,reveal){
     if(pinned!==prefs.サイドバー固定)setMode(prefs.サイドバー固定,prefs.サイドバー固定,false);
-    swap(dark)
+    swap(dark,reveal)
   }}
 }

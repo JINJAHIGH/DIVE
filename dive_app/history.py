@@ -18,7 +18,7 @@ def valid_records(page, rows):
         if page == "extract":
             flags = ["folder", "recursive", "sheets"]
         elif page == "git":
-            pass
+            strings.extend(k for k in ("source", "fetched", "remote") if k in opts)
         elif page == "sql":
             strings.append("connection")
         elif page == "compare":
@@ -42,6 +42,9 @@ def valid_records(page, rows):
                 and all(isinstance(opts.get(k), bool) for k in flags)):
             continue
         clean = {k: opts[k] for k in strings + flags}
+        if page == "git" and isinstance(opts.get("fetchTimes"), dict):
+            clean["fetchTimes"] = {name: stamp for name, stamp in opts["fetchTimes"].items()
+                                   if isinstance(name, str) and isinstance(stamp, str) and stamp.isdecimal()}
         if page == "search" and opts["folder"]:
             clean["exclude"] = exclude
         valid.append({**{k: row[k] for k in keys}, "options": clean})

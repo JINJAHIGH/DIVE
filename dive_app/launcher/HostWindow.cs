@@ -26,7 +26,10 @@ internal sealed class HostWindow : FlatWindow
     readonly NotifyIcon tray;
     readonly TrayMenu trayMenu;
     static readonly string UserKey = @"Local\DIVE.Web." + System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
-    bool ready, exiting;
+    bool ready, exiting, exitPending, hidePending, taskActive, sqlActive, checkingUpdate;
+    LogWindow logWindow;
+    readonly Dictionary<string, DiffWindow> detached = new Dictionary<string, DiffWindow>();
+    FormWindowState lastState;
     static bool restart;
     readonly MemoryMappedViewAccessor handles;
     OpeningAnimation.AnimationWindow splash;
@@ -53,9 +56,9 @@ internal sealed class HostWindow : FlatWindow
         menu.Items.Add("ファイル・フォルダを比較", null, delegate { OpenFromTray("compare"); }).Tag = "clone";
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("再起動", null, delegate { OpenFromTray("restart"); }).Tag = "restart";
-        menu.Items.Add("終了", null, delegate { exiting = true; Close(); }).Tag = "power-off";
+        menu.Items.Add("終了", null, delegate { RequestExit(); }).Tag = "power-off";
         trayMenu = new TrayMenu(menu);
-        Padding = new Padding(4);
+        Padding = new Padding(5);
         view.Dock = DockStyle.Fill;
         view.DefaultBackgroundColor = background;
         view.AllowExternalDrop = true;
@@ -98,8 +101,10 @@ internal sealed class HostWindow : FlatWindow
         if (m.Msg == 0x84 && WindowState == FormWindowState.Normal)
         {
             Point p = PointToClient(new Point(unchecked((int)m.LParam.ToInt64())));
-            int x = p.X < 4 ? -1 : p.X >= Width - 4 ? 1 : 0;
-            int y = p.Y < 4 ? -1 : p.Y >= Height - 4 ? 1 : 0;
+            int x = p.X < 8 ? -1 : p.X >= Width - 8 ? 1 : 0;
+            int y = p.Y < 8 ? -1 : p.Y >= Height - 8 ? 1 : 0;
+            if (y == 0 && p.X >= 5 && p.X < Width - 5) x = 0;
+            if (x == 0 && p.Y >= 5 && p.Y < Height - 5) y = 0;
             if (x != 0 || y != 0)
             {
                 m.Result = new IntPtr(y == 0 ? (x < 0 ? 10 : 11) :
@@ -205,7 +210,7 @@ internal sealed class HostWindow : FlatWindow
     void Restore()
     {
         Show();
-        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        if (WindowState == FormWindowState.Minimized) WindowState = lastState;
         Activate();
         view.Focus();
     }
@@ -213,13 +218,61 @@ internal sealed class HostWindow : FlatWindow
     protected override void OnVisibleChanged(EventArgs e)
     {
         base.OnVisibleChanged(e);
+        ReportWindow();
         UpdateMemoryTarget();
     }
 
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
+        ReportWindow();
         UpdateMemoryTarget();
+    }
+
+    void ReportWindow()
+    {
+        if (!ready || IsDisposed || Disposing) return;
+        if (WindowState != FormWindowState.Minimized) lastState = WindowState;
+        Send(json.Serialize(new { windowState = Visible ? WindowState.ToString() : "Hidden" }));
+    }
+
+    void RequestExit()
+    {
+        if (exitPending) return;
+        exitPending = true;
+        if (sqlActive || checkingUpdate) backend.Cancel();
+        if (taskActive || backend.Busy)
+        {
+            const string text = "処理が終わり次第、DIVEを終了します。";
+            Send(json.Serialize(new { progress = text }));
+            if (!Visible) tray.ShowBalloonTip(3000, "DIVE", text, ToolTipIcon.Info);
+        }
+        FinishPending();
+    }
+
+    void FinishPending()
+    {
+        if (IsDisposed || Disposing || taskActive || backend.Busy) return;
+        if (exitPending)
+        {
+            exiting = true;
+            Close();
+        }
+        else if (hidePending) HideMain();
+    }
+
+    void HideMain()
+    {
+        if (sqlActive)
+        {
+            hidePending = true;
+            backend.Cancel();
+            return;
+        }
+        hidePending = false;
+        foreach (Form child in OwnedForms)
+            if (child is DiffWindow) child.Close();
+        Hide();
     }
 
     void UpdateMemoryTarget()
@@ -245,7 +298,7 @@ internal sealed class HostWindow : FlatWindow
                 MessageBox.Show(this, "処理が完了してから終了してください。", "DIVE");
                 return;
             }
-            if (!exiting) { e.Cancel = true; Hide(); return; }
+            if (!exiting) { e.Cancel = true; Send("{\"closeRequested\":true}"); return; }
         }
         base.OnFormClosing(e);
     }
@@ -269,13 +322,79 @@ internal sealed class HostWindow : FlatWindow
             using (var dlg = new FolderBrowserDialog())
                 return dlg.ShowDialog(this) == DialogResult.OK ? dlg.SelectedPath : "";
         }
-        using (var dlg = new OpenFileDialog { Multiselect = mode == "files" })
+        using (var dlg = new OpenFileDialog { Multiselect = mode == "files",
+            Filter = mode == "json" ? "JSON (*.json)|*.json" : "すべてのファイル (*.*)|*.*" })
             return dlg.ShowDialog(this) == DialogResult.OK ? String.Join("\n", dlg.FileNames) : "";
+    }
+
+    string SavePath(Dictionary<string,object> data)
+    {
+        string ext = data.ContainsKey("ext") ? Convert.ToString(data["ext"]).TrimStart('.') : "html";
+        if (!System.Text.RegularExpressions.Regex.IsMatch(ext, @"^[A-Za-z0-9]{1,12}$"))
+            throw new ArgumentException("拡張子が不正です。");
+        using (var dlg = new SaveFileDialog { AddExtension = true, DefaultExt = ext, OverwritePrompt = true,
+            Filter = ext.ToUpperInvariant() + " (*." + ext + ")|*." + ext, FileName = Path.GetFileName((string)data["name"]) })
+        {
+            if (data.ContainsKey("folder") && Directory.Exists((string)data["folder"]))
+                dlg.InitialDirectory = (string)data["folder"];
+            return dlg.ShowDialog(this) == DialogResult.OK ? dlg.FileName : null;
+        }
+    }
+
+    // CF_HTML stores offsets in UTF-8 bytes, including for Japanese text.
+    static void CopyText(Dictionary<string,object> data)
+    {
+        var text = (string)data["text"];
+        var copy = new DataObject();
+        copy.SetData(DataFormats.UnicodeText, text);
+        if (data.ContainsKey("html"))
+        {
+            const string header = "Version:1.0\r\nStartHTML:{0:D10}\r\nEndHTML:{1:D10}\r\nStartFragment:{2:D10}\r\nEndFragment:{3:D10}\r\n";
+            const string start = "<html><body><!--StartFragment-->";
+            const string end = "<!--EndFragment--></body></html>";
+            string fragment = (string)data["html"];
+            int first = String.Format(header,0,0,0,0).Length;
+            int last = first + start.Length + System.Text.Encoding.UTF8.GetByteCount(fragment);
+            copy.SetData(DataFormats.Html, String.Format(header,first,last+end.Length,first+start.Length,last)+start+fragment+end);
+        }
+        Clipboard.SetDataObject(copy, true, 5, 40);
+        if (Clipboard.GetText() != text) throw new IOException("クリップボードにコピーできませんでした。");
+    }
+
+    void DetachedWindow(string op, Dictionary<string,object> data)
+    {
+        string id = data.ContainsKey("syncId") ? Convert.ToString(data["syncId"]) : Guid.NewGuid().ToString();
+        DiffWindow window;
+        if (detached.TryGetValue(id, out window))
+        {
+            if (op == "detachClose") { window.Close(); return; }
+            window.ReplaceRows(data);
+            if (op == "detach")
+            {
+                if (window.WindowState == FormWindowState.Minimized) window.WindowState = FormWindowState.Normal;
+                window.Activate();
+            }
+        }
+        else if (op == "detach")
+        {
+            window = new DiffWindow(data, Icon);
+            detached.Add(id, window);
+            window.Changed += (action,index) => {
+                if (action != "changes") Restore();
+                Send(json.Serialize(new { detachedEvent = id, action, index }));
+            };
+            window.FormClosed += delegate {
+                detached.Remove(id);
+                Send(json.Serialize(new { detachedClosed = id }));
+            };
+            window.Show(this);
+        }
     }
 
     void Send(string message)
     {
-        if (!IsDisposed && view.CoreWebView2 != null && view.Source.AbsoluteUri == Origin)
+        if (!Disposing && !IsDisposed && !view.IsDisposed && view.CoreWebView2 != null &&
+            view.Source != null && view.Source.AbsoluteUri == Origin)
             view.CoreWebView2.PostWebMessageAsJson(message);
     }
 
@@ -295,15 +414,24 @@ internal sealed class HostWindow : FlatWindow
                     Target(data);
                     ready = true;
                     tray.Visible = true;
+                    ReportWindow();
                     UpdateMemoryTarget();
                     view.Focus();
                     return;
                 case "trayTheme":
                     trayMenu.Dark = (bool)data["dark"];
                     trayMenu.Animations = (bool)data["animations"];
+                    foreach (var child in OwnedForms)
+                    {
+                        var diff = child as DiffWindow;
+                        if (diff != null) diff.ApplyTheme(trayMenu.Dark);
+                        var commit = child as CommitWindow;
+                        if (commit != null) commit.ApplyTheme(trayMenu.Dark);
+                    }
+                    if (logWindow != null) logWindow.ApplyTheme(trayMenu.Dark);
                     return;
                 case "notify":
-                    if (!Visible && tray.Visible)
+                    if ((!Visible || WindowState == FormWindowState.Minimized) && tray.Visible)
                         tray.ShowBalloonTip(3000, "DIVE", (string)data["text"], ToolTipIcon.Info);
                     return;
                 case "drop":
@@ -323,14 +451,21 @@ internal sealed class HostWindow : FlatWindow
                 case "min": WindowState = FormWindowState.Minimized; return;
                 case "max": WindowState = WindowState == FormWindowState.Maximized ?
                     FormWindowState.Normal : FormWindowState.Maximized; return;
-                case "hide": Close(); return;
+                case "hide": HideMain(); return;
+                case "task":
+                    taskActive = (bool)data["active"];
+                    sqlActive = taskActive && (bool)data["sql"];
+                    if (taskActive && checkingUpdate) backend.Cancel();
+                    FinishPending();
+                    return;
+                case "stopUpdate": if (checkingUpdate) backend.Cancel(); return;
                 case "cancel": backend.Cancel(); return;
                 case "restart":
-                    if (backend.Busy) { MessageBox.Show(this, "処理が終わってから再起動してください。", "DIVE"); return; }
+                    if (taskActive || backend.Busy) { MessageBox.Show(this, "処理が終わってから再起動してください。", "DIVE"); return; }
                     restart = exiting = true;
                     Close();
                     return;
-                case "exit": exiting = true; Close(); return;
+                case "exit": RequestExit(); return;
                 case "fonts":
                     var families = new List<string>();
                     using (var collection = new System.Drawing.Text.InstalledFontCollection())
@@ -339,29 +474,38 @@ internal sealed class HostWindow : FlatWindow
                     result = families;
                     break;
                 case "pick": result = Pick((string)data["mode"]); break;
+                case "officeSavePath": result = SavePath(data); break;
+                case "clipboardFiles": result = Clipboard.GetFileDropList(); break;
+                case "clipboard": CopyText(data); break;
+                case "commitWindow": result = await new CommitWindow(data, Icon).Open(this); break;
                 case "logWindow":
-                    var log = new Form { Text = "実行ログ - DIVE", Icon = Icon, Size = new Size(830, 530),
-                        StartPosition = FormStartPosition.CenterParent };
-                    bool dark = (bool)data["dark"];
-                    log.Controls.Add(new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
-                        ScrollBars = ScrollBars.Both, WordWrap = false,
-                        BackColor = dark ? Color.FromArgb(35, 38, 46) : SystemColors.Window,
-                        ForeColor = dark ? Color.WhiteSmoke : SystemColors.WindowText,
-                        Text = ((string)data["text"]).Replace("\n", Environment.NewLine) });
-                    log.Show(this);
+                    if (logWindow == null)
+                    {
+                        logWindow = new LogWindow(Icon, Send);
+                        logWindow.FormClosed += delegate { logWindow = null; };
+                        logWindow.Show(this);
+                    }
+                    logWindow.ApplyTheme(trayMenu.Dark);
+                    logWindow.LoadEntries(data);
+                    if (logWindow.WindowState == FormWindowState.Minimized) logWindow.WindowState = FormWindowState.Normal;
+                    logWindow.Activate();
                     break;
+                case "logChanged":
+                    if (logWindow != null) logWindow.LoadEntries(data);
+                    return;
                 case "detach":
-                    new DiffWindow(data, Icon).Show(this);
-                    break;
-                case "clipboard": Clipboard.SetText((string)data["text"]); break;
-                case "folder":
-                    string path = (string)data["path"];
-                    if (!Directory.Exists(path)) throw new DirectoryNotFoundException(path);
-                    Process.Start(new ProcessStartInfo(Path.GetFullPath(path)) { UseShellExecute = true });
+                case "detachUpdate":
+                case "detachClose":
+                    DetachedWindow(op, data);
                     break;
                 default:
-                    var response = await backend.Call(e.WebMessageAsJson, Send);
-                    Send(response);
+                    if (op == "update") checkingUpdate = !backend.Busy;
+                    try { Send(await backend.Call(e.WebMessageAsJson, Send)); }
+                    finally
+                    {
+                        if (op == "update") checkingUpdate = false;
+                        FinishPending();
+                    }
                     return;
             }
             Send(json.Serialize(new { id, result }));
@@ -436,7 +580,14 @@ internal sealed class HostWindow : FlatWindow
             if (!first) { show.Set(); return; }
             RunHost(path, animate, show);
         }
-        if (restart) Process.Start(new ProcessStartInfo(Application.ExecutablePath) { UseShellExecute = false });
+        if (restart)
+        {
+            var next = new ProcessStartInfo(Application.ExecutablePath) { UseShellExecute = false };
+            // CLI 経由の別窓は維持し、起動時のファイルと実行指示は引き継がない。
+            if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DIVE_OPEN")))
+                next.EnvironmentVariables["DIVE_OPEN"] = "{}";
+            Process.Start(next);
+        }
     }
 
     static void RunHost(string path, bool animate, EventWaitHandle show)

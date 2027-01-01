@@ -1,8 +1,8 @@
-function showExtractedFiles(root, data) {
+function showExtractedFiles(root, data, app) {
   const {add,grid,button,search,copy,string,preview} = ReportUI;
   const pages=['概要','VBAソース','参照設定','条件付きコンパイル','Excelシート','フォーム','抽出データ'];
   const tabs=['値','数式','結合','入力規則','条件付き書式','保護','名前定義'];
-  let source=0,project=0,page=0,sheet=0,tab=0,files,info,projects,index,host,nav;
+  let source=0,project=0,page=app?.page||0,sheet=0,tab=app?.tab||0,files,info,projects,index,host,nav;
   const normalize=p=>String(p||'').replaceAll('\\','/').replace(/^\.?\//,'');
   const read=p=>files[normalize(p)]??'';
   const json=(name,prefix='')=>{
@@ -22,6 +22,11 @@ function showExtractedFiles(root, data) {
     el.onchange=()=>change(el.selectedIndex);
   }
   function buttons(parent,names,active,action){
+    if(app&&parent===nav){
+      if(!parent.children.length)names.forEach((name,i)=>button(parent,name,()=>action(i)));
+      app.select(parent,active);
+      return;
+    }
     parent.replaceChildren();
     names.forEach((name,i)=>button(parent,name,()=>action(i)).classList.toggle('active',i===active));
   }
@@ -31,14 +36,17 @@ function showExtractedFiles(root, data) {
     info=json('入力情報');
     projects=info.プロジェクト一覧||[];
     index=json('Excelシート/シート一覧');
+    if(!app){
     const top=add(root,'div',null,'rv-bar');
     choose(top,'対象ファイル',data.map(x=>x.name),source,i=>{source=i;project=sheet=0;init()});
     if(data.length>1) {
       add(top,'small',(source+1)+' / '+data.length);
       button(top,'↓',()=>{source=(source+1)%data.length;project=sheet=0;init()}).title='次のファイルへ';
     }
+    }
     const bar=add(root,'div',null,'rv-bar');
     choose(bar,'プロジェクト',projects.map(p=>json('プロジェクト情報',p.保存先接頭辞).名前||p.識別子),project,i=>{project=i;render()});
+    if(!app){
     const find=search(bar,'抽出データを横断検索',()=>{});
     const hits=add(root,'div');
     function runSearch(){
@@ -56,12 +64,19 @@ function showExtractedFiles(root, data) {
     }
     find.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'&&!e.isComposing)runSearch()};
     button(bar,'検索',runSearch);
+    }
     const layout=add(root,'div',null,'rv-layout');
     nav=add(layout,'aside',null,'rv-tabs');
     host=add(layout,'div');
+    if(app)app.reveal=path=>{
+      const p=projects[project]||{},modules=json('モジュール一覧',p.保存先接頭辞).モジュール一覧||[];
+      if(page!==1||!modules.some(m=>normalize(m.保存ファイル)===path))page=6;
+      render(path);
+    };
     render();
   }
   function render(path,query){
+    if(app){app.current=null;app.page=page;app.tab=tab}
     buttons(nav,pages,page,i=>{page=i;render()});
     host.replaceChildren();
     const p=projects[project]||{}, get=name=>json(name,p.保存先接頭辞);
@@ -69,7 +84,17 @@ function showExtractedFiles(root, data) {
     const modules=get('モジュール一覧').モジュール一覧||[], defs=names.名前定義一覧||[];
     function table(head,rows,show,clip){
       const box=add(host,'div'),detail=add(host,'div');
-      return grid(box,head,rows,i=>preview(detail,i==null?null:show?.(i)),clip);
+      if(app&&show)box.className='extractList';
+      const result=grid(box,head,rows,i=>{
+        const content=i==null?null:show?.(i);
+        if(app&&(page===1||page===5||page===6)){
+          if(content?.extractPath)return app.preview(detail,content.extractPath);
+          app.current=null;
+        }
+        preview(detail,content);
+      },clip);
+      if(app&&show)app.split?.(box);
+      return result
     }
     function list(head,entries,values,show){
       table(head,entries.map(values),i=>show?show(entries[i]):entries[i]);
@@ -88,7 +113,10 @@ function showExtractedFiles(root, data) {
         table(['項目','値'],rows.map(([k,v])=>[k,v||'—']));
         break;
       }
-      case 1:list(['モジュール名','種類','取得状態'],modules,x=>[x.名前,x.種類,x.ソース取得状態],x=>read(x.保存ファイル));break;
+      case 1:{
+        const entries=app&&path?[...modules].sort((a,b)=>Number(normalize(b.保存ファイル)===path)-Number(normalize(a.保存ファイル)===path)):modules;
+        list(['モジュール名','種類','取得状態'],entries,x=>[x.名前,x.種類,x.ソース取得状態],x=>app?{extractPath:normalize(x.保存ファイル)}:read(x.保存ファイル));break;
+      }
       case 2:list(['表示名','保存パス'],get('参照設定').参照設定一覧||[],x=>[String(x.表示名||x.名前||'').replace(/[\r\n]+/g,' '),x.保存パス||x.外部プロジェクト相対パス]);break;
       case 3:{
         const constants=get('条件付きコンパイル引数');
@@ -101,6 +129,17 @@ function showExtractedFiles(root, data) {
         const kind=tabs[tab];
         if(kind==='名前定義'){
           list(['名前','適用範囲','シート','参照範囲'],defs,x=>[x.名前,x.適用範囲,x.適用先シート名,x.参照先の保存式]);break;
+        }
+        if(typeof officeSheet==='function'&&root.classList.contains('officePreview')){
+          const show=()=>officeSheet(host,index,kind,read,table,root);
+          if(app&&!app.loaded&&kind!=='保護'){
+            const loading=add(host,'p','シートを読み込み中…');
+            app.sheets().then(values=>{
+              if(!loading.isConnected)return;
+              Object.assign(files,values);app.loaded=true;loading.remove();show();
+            }).catch(error=>{loading.textContent=error.message});
+          }else show();
+          break;
         }
         const bar=add(host,'div',null,'rv-bar'),sheets=index.シート一覧||[],s=sheets[sheet];
         choose(bar,'シート',sheets.map(x=>x.シート名),sheet,i=>{sheet=i;render()});
@@ -121,14 +160,20 @@ function showExtractedFiles(root, data) {
         }
         break;
       }
-      case 5:list(['ユーザーフォーム名','取得状態'],meta.フォーム一覧||[],x=>[x.名前,x.取得状態],x=>read(x.保存ファイル));break;
+      case 5:list(['ユーザーフォーム名','取得状態'],meta.フォーム一覧||[],x=>[x.名前,x.取得状態],x=>app?{extractPath:normalize(x.保存ファイル)}:read(x.保存ファイル));break;
       case 6:{
+        if(app){
+          const keys=path?[path,...app.paths.filter(key=>key!==path)]:app.paths;
+          table(['相対パス'],keys.map(x=>[x]),i=>({extractPath:keys[i]}));
+          break;
+        }
         const keys=Object.keys(files),box=add(host,'div'),detail=add(host,'div');
         const result=grid(box,['相対パス'],keys.map(x=>[x]),i=>preview(detail,i==null?null:files[keys[i]],query));
         if(path)result.find(path);
       }
     }
   }
+  if(app){init();return}
   const keyTarget = root.id === 'extract' ? document : root;
   keyTarget.addEventListener('keydown',e=>{
     if((e.ctrlKey||e.metaKey)&&e.key==='f'){

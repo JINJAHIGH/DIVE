@@ -21,6 +21,10 @@ def GUIを起動(ページ="extract", パス一覧=(), 比較フォルダ=None, 
     else:
         path = Path(__file__).resolve().parents[2] / "dist/launcher/DIVE.exe"
     args = dict(page=ページ, paths="\n".join(パス一覧), load=str(比較フォルダ or ""), mode=モード, run=実行)
-    env = dict(os.environ, DIVE_OPEN=json.dumps(args, ensure_ascii=False), PYINSTALLER_RESET_ENVIRONMENT="1")
+    env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+    if ページ == "extract" and not (パス一覧 or 比較フォルダ or 実行) and モード == "自動":
+        env.pop("DIVE_OPEN", None)
+    else:
+        env["DIVE_OPEN"] = json.dumps(args, ensure_ascii=False)
     subprocess.Popen([path], cwd=path.parent, env=env)
     return 0
