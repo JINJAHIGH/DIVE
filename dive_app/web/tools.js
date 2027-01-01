@@ -6,8 +6,17 @@ function gitPage(){
   group.classList.add("gitWorkspace","fill");head.classList.add("gitHead");side.classList.add("gitWorkspaceNav");preview.classList.add("gitPreview");
   let currentRepo="",branchKey="",remembered=new Map(),focusPath="",previewToken=0,latest,refreshView,fetchTime=0,loading=false;
   const recent=select(["最近のリポジトリ"]),sync=btn(icon("arrows-rotate"),()=>synchronize(),"gitSync"),clock=muted("");
-  const branchHead=stack(),browseBar=row(repo,recent,btn("参照…",()=>browse()),btn("クローン",()=>clone()),primary("更新",()=>refresh()));
-  head.append(browseBar,branchHead);ctrlEnter(repo,()=>refresh());
+  const branchHead=stack(),branchSlot=row(),refreshButton=btn("更新",()=>refresh());
+  const add=btn("追加",()=>{
+    const dlg=modal("リポジトリを追加",stack(
+      btn("ローカルリポジトリを開く…",()=>{dlg.close();return browse()}),
+      btn("リポジトリをクローン…",()=>{dlg.close();return clone()})))
+  });
+  const browseBar=adjustable(stack(muted("現在のリポジトリ"),row(repo,recent,add)),
+    stack(muted("現在のブランチ"),branchSlot),.596);
+  recent.setAttribute("aria-label","最近のリポジトリ");
+  branchHead.append(row(muted("リポジトリを開いてください。"),space(),refreshButton));
+  head.append(browseBar,branchHead);ctrlEnter(repo,()=>refresh(repo.value.trim()));
   let stored=[],comparedBranch="",moduleWidth=.28;
   function histories(rows){
     stored=rows;
@@ -26,7 +35,7 @@ function gitPage(){
   function remoteName(d){return d.remote.includes(d.tracking)?d.tracking:d.remote.includes("origin")?"origin":d.remote[0]}
   function busy(on){
     loading=on;sync.classList.toggle("loading",on);sync.disabled=on||!latest?.remote.length;displayClock();
-    side.inert=preview.inert=browseBar.inert=on
+    side.inert=preview.inert=head.inert=on
   }
   async function synchronize(){
     const d=latest,name=remoteName(d);
@@ -54,7 +63,7 @@ function gitPage(){
           }else if(currentRepo){repo.value=currentRepo;recent.value=currentRepo}
           throw err
         }
-        if(path!==currentRepo||["commit","selectedCommit","amend"].includes(action))subject.value=message.value="";
+        if(extra.reopen||action==="clone"||path!==currentRepo||["commit","selectedCommit","amend"].includes(action))subject.value=message.value="";
         currentRepo=repo.value=path;
         const remote=remoteName(d);
         let fetched=["pull","fetch"].includes(action)?extra.name:"";
@@ -73,7 +82,7 @@ function gitPage(){
       })
     }finally{busy(false)}
   }
-  const refresh=(path,replacePath)=>change("refresh","変更一覧の更新",{repo:path,replacePath});
+  const refresh=(path,replacePath)=>change("refresh","変更一覧の更新",{repo:path,replacePath,reopen:!!path});
   async function browse(replacePath){
     const path=await call("pick",{mode:"folder"});
     if(path)await refresh(path,replacePath)
@@ -84,7 +93,12 @@ function gitPage(){
     parent=parent.slice(0,Math.max(parent.lastIndexOf("\\"),parent.lastIndexOf("/")));
     let auto="";
     function suggest(){
-      const name=url.value.trim().split(/[?#]/)[0].replace(/[\\/]+$/,"").split(/[\\/:]/).pop().replace(/\.git$/i,"").replace(/[<>:"|*]/g,"_").replace(/[. ]+$/,"");
+      let path=url.value.trim();
+      if(path.includes("://")){
+        try{path=decodeURIComponent(new URL(path).pathname)}catch{path=""}
+      }
+      let name=path.replace(/[\\/]+$/,"").split(/[\\/:]/).pop().replace(/\.git$/i,"").replace(/[<>:"|?*\x00-\x1f]/g,"_").replace(/[. ]+$/,"");
+      if(/^(con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³]) *(?:\.|$)/i.test(name))name="";
       if(!dest.value||dest.value===auto)dest.value=auto=name&&parent?parent+"\\"+name:"";
       validate()
     }
@@ -178,6 +192,7 @@ function gitPage(){
     const more=el("details","gitActions",el("summary","","同期先を指定"),row(remote,...["Fetch","Pull","Push"].map(label=>btn(label,()=>{
       const name=label==="Pull"?d.tracking:remote.value;
       if(!name)throw Error("追跡先がありません。");
+      more.closest("dialog")?.close();
       return change(label.toLowerCase(),label,{index:d.remote.indexOf(name),name})
     }))));
     remote.onchange=()=>{
@@ -185,15 +200,18 @@ function gitPage(){
       fetchTime=Number(opts?.fetchTimes?.[remote.value]||(opts?.remote===remote.value?opts.fetched:0));
       displayClock()
     };
-    branchHead.replaceChildren(row(icon("code-branch"),branch,newBranch,btn("タグ",()=>openTags()),muted("↑ "+d.ahead+"　↓ "+d.behind),space(),
-      d.remote.length>0&&sync,clock,d.remote.length>0&&more,btn("Explorer",()=>call("folder",{path:currentRepo})),btn("VS Code",()=>request("code"))));
+    branchSlot.replaceChildren(icon("code-branch"),branch,newBranch);
+    const operations=btn("操作",()=>{
+      const menu=modal("操作",stack(btn("タグ",()=>{menu.close();openTags()}),d.remote.length>0&&more))
+    });
+    branchHead.replaceChildren(row(muted("↑ "+d.ahead+"　↓ "+d.behind),space(),operations,d.remote.length>0&&sync,clock,refreshButton));
 
     const area=stack(),bar=row(),warn=muted(""),output=primary("HTML出力",report);
     const modules=stack(),pair=adjustable(modules,area,moduleWidth);
     pair.onresizepane=ratio=>moduleWidth=ratio;
     modules.classList.add("gitModuleList");modules.hidden=pair.children[1].hidden=true;pair.style.gridTemplateColumns="minmax(0,1fr)";
     const fileTitle=title("変更ファイルを選択してください");fileTitle.classList.add("gitFilename");
-    preview.replaceChildren(row(btn("アップロード",()=>upload()),space(),output),fileTitle,bar,warn,pair);
+    preview.replaceChildren(row(space(),btn("アップロード",()=>upload()),btn("Explorerで開く",()=>call("folder",{path:currentRepo})),btn("VS Codeで開く",()=>request("code")),output),fileTitle,bar,warn,pair);
     let current,renderModules=false,selectedModule,nextFile=()=>{};
     function hideModules(){
       renderModules=false;modules.hidden=pair.children[1].hidden=true;modules.replaceChildren();pair.style.gridTemplateColumns="minmax(0,1fr)"
@@ -277,15 +295,16 @@ function gitPage(){
     const filters=["コミット対象","コミット対象外","新規ファイル","変更ファイル","削除ファイル"].map(s=>check(s));
     const filterBox=stack(query,row(...filters),btn("フィルターを解除",()=>{query.value="";filters.forEach(c=>c.box.checked=false);filter()}));
     filterBox.classList.add("gitFilter");filterBox.hidden=true;
+    let filtering=false,filterMotion;
     const toggleFilter=btn("絞り込み",()=>{
-      const show=filterBox.hidden;
-      if(!motion())filterBox.hidden=!show;
-      else{
-        filterBox.hidden=false;
-        const animation=filterBox.animate([{maxHeight:"0px",opacity:0},{maxHeight:filterBox.scrollHeight+"px",opacity:1}],
-          {duration:170,direction:show?"normal":"reverse",easing:"cubic-bezier(.65,0,.35,1)"});
-        animation.onfinish=()=>filterBox.hidden=!show
-      }
+      const height=filterBox.offsetHeight;
+      filterMotion?.cancel();
+      filtering=!filtering;toggleFilter.setAttribute("aria-pressed",filtering);
+      filterBox.hidden=false;filter();
+      if(!motion()){filterBox.hidden=!filtering;return}
+      filterMotion=filterBox.animate([{maxHeight:height+"px"},{maxHeight:(filtering?filterBox.scrollHeight:0)+"px"}],
+        {duration:170,easing:"cubic-bezier(.65,0,.35,1)"});
+      filterMotion.onfinish=()=>filterBox.hidden=!filtering
     });
     function selected(){
       const work=[],staged=[],names=[];
@@ -307,11 +326,12 @@ function gitPage(){
     subject.oninput=update;
     subject.onkeydown=message.onkeydown=e=>{if(e.ctrlKey&&e.key==="Enter"){e.preventDefault();commit.click()}};
     function filter(){
-      const counts=[0,0,0,0,0],enabled=filters.map(c=>c.box.checked);
+      const counts=[0,0,0,0,0],enabled=filters.map(c=>filtering&&c.box.checked);
+      const term=filtering?query.value.trim().toLowerCase():"";
       for(const r of entries){
         const chosen=r.mark.checked?0:1,type=["?","A"].includes(r.kind)?2:r.kind==="D"?4:3;
         counts[chosen]++;counts[type]++;
-        r.tr.hidden=!r.path.toLowerCase().includes(query.value.toLowerCase())||enabled.some((v,i)=>v&&i<2)&&!enabled[chosen]||enabled.slice(2).some(Boolean)&&!enabled[type]
+        r.tr.hidden=!r.path.toLowerCase().includes(term)||enabled.some((v,i)=>v&&i<2)&&!enabled[chosen]||enabled.slice(2).some(Boolean)&&!enabled[type]
       }
       filters.forEach((c,i)=>{
         if(!c.querySelector("small"))c.append(el("small"));
@@ -546,7 +566,11 @@ function gitPage(){
       const dlg=modal("タグ",stack(tagTarget,tag,note,primary("タグを作成",()=>{
         dlg.close();return change("tag","タグを作成",{revision:tagTarget.value,value:tag.value,note:note.value})
       }),columns(["名前","種類","件名",""],d.tags.map((v,i)=>[v.名前,v.種類,v.件名,d.remote.length?btn("送信",()=>{
-        dlg.close();return change("tagPush","タグを送信",{index:i,remote:remote.selectedIndex,name:v.名前+" → "+remote.value})
+        const target=select(Array.from(remote.options,o=>o.text),remote.value);
+        const send=()=>{choose?.close();dlg.close();return change("tagPush","タグを送信",{index:i,remote:target.selectedIndex,name:v.名前+" → "+target.value})};
+        let choose;
+        if(target.length===1)return send();
+        choose=modal("送信先を選択",stack(title(v.名前),target),[btn("キャンセル",()=>choose.close()),primary("次へ",send)])
       }):""]))));
       tag.focus()
     }

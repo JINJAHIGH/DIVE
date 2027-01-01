@@ -201,7 +201,13 @@ def git(session, d):
             session.commits = logs
             return logs
         elif action == "metadata":
-            return git_operations.コミット詳細を読む(repo, session.commits[index])[0]
+            from .git_preview import 変更の表示名, 状態名
+
+            fields, files = git_operations.コミット詳細を読む(repo, session.commits[index])
+            fields[f"変更ファイル {len(files)} 件"] = "\n".join(
+                f"{状態名.get(row.種別, row.種別)}  {変更の表示名(row)}" for row in files
+            )
+            return fields
         elif action == "amend":
             git_operations.直前のコミットを修正(repo, state, d["value"])
         elif action == "squash":

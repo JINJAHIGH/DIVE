@@ -18,7 +18,7 @@ internal sealed class CommitWindow : Form
     {
         Icon = icon;
         Text = (string)data["title"] + "  |  DIVE";
-        Size = new Size(780, 540);
+        Size = new Size(690, 580);
         MinimumSize = new Size(500, 330);
         Padding = new Padding(12);
         StartPosition = FormStartPosition.CenterParent;
@@ -27,7 +27,7 @@ internal sealed class CommitWindow : Form
         foreach (var pair in (Dictionary<string,object>)data["fields"])
         {
             var value = Convert.ToString(pair.Value);
-            bool multi = value.Contains("\n") || value.Length > 90;
+            bool multi = pair.Key == "説明" || pair.Key.StartsWith("変更ファイル ") || value.Contains("\n") || value.Length > 90;
             var input = new TextBox { Text = value.Replace("\r\n","\n").Replace("\n","\r\n"),
                 ReadOnly = true, Dock = DockStyle.Top, Multiline = multi,
                 Height = multi ? 110 : 26, ScrollBars = multi ? ScrollBars.Vertical : ScrollBars.None };

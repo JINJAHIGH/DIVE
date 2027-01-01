@@ -24,16 +24,21 @@ function adjustable(a,b,ratio=.34){
 function sqlPage(){
   const tab=tabs("定義取得","権限設定","移行","履歴");
   const forms=["snapshot","permissions","migrate"].map(action=>sqlForm(action,tab));
-  forms.forEach((form,i)=>{
-    tab.panels[i].append(form);
-    tab.panels[i].onshow=()=>{
-      const prev=tab.last;
-      if(i<2&&prev<2&&prev!==i)form.share(forms[prev]);
-      if(i!==prev)form.resetTrial();
-      tab.last=i
+  forms.forEach((form,i)=>tab.panels[i].append(form));
+  // 履歴にも切替処理を通す。結果だけを破棄し、未保存の監査ログは残す。
+  let current=0;
+  tab.panels.forEach((panel,i)=>{
+    const show=panel.onshow;
+    panel.onshow=()=>{
+      if(current!==i){
+        if(current<2)forms[1-current].share(forms[current]);
+        forms.forEach(form=>form.leave());
+        if(i===2)forms[i].resetServers();
+        current=i
+      }
+      return show?.()
     }
   });
-  tab.last=0;
   return tab
 }
 // 取得結果と移行対象は同じセル選択・コピー操作を使う。仮想スクロール時は行番号で保持する。
@@ -362,6 +367,46 @@ async function sqlBrowse(records,slot,compare){
 }
 
 let sqlSlot=0;
+function schemaChoices(field){
+  const menu=el("div","schemaChoices");
+  menu.hidden=true;menu.setAttribute("role","listbox");
+  field.setAttribute("aria-autocomplete","list");
+  let options=[],current=-1;
+  function close(){menu.hidden=true;current=-1;field.setAttribute("aria-expanded","false")}
+  function choose(value){
+    field.value=value;close();field.focus()
+  }
+  function show(){
+    const query=field.value.toLowerCase();
+    const found=options.filter(v=>v.toLowerCase().includes(query));
+    if(!found.length)return close();
+    const rect=field.getBoundingClientRect();
+    menu.replaceChildren(...found.map(v=>{
+      const item=btn(v,()=>choose(v),"ghost");
+      item.setAttribute("role","option");item.tabIndex=-1;
+      item.onmousedown=e=>e.preventDefault();return item
+    }));
+    current=-1;menu.hidden=false;field.setAttribute("aria-expanded","true");
+    menu.style.width=rect.width+"px";menu.style.left=rect.left+"px";
+    menu.style.top=(rect.bottom+menu.offsetHeight>innerHeight?Math.max(0,rect.top-menu.offsetHeight):rect.bottom)+"px";
+    animate(menu,[{opacity:0},{opacity:1}],175)
+  }
+  field.oninput=field.onclick=show;
+  field.onblur=close;window.addEventListener("resize",close);
+  document.addEventListener("scroll",e=>{if(!menu.hidden&&!menu.contains(e.target))close()},true);
+  field.onkeydown=e=>{
+    if(e.isComposing)return;
+    if(e.key==="Escape"&&!menu.hidden){e.preventDefault();e.stopPropagation();return close()}
+    if(e.key==="Enter"&&current>=0){e.preventDefault();return choose(menu.children[current].textContent)}
+    if(!["ArrowDown","ArrowUp"].includes(e.key))return;
+    e.preventDefault();if(menu.hidden)show();if(menu.hidden)return;
+    current=Math.max(0,Math.min(menu.children.length-1,current+(e.key==="ArrowDown"?1:-1)));
+    Array.from(menu.children).forEach((item,i)=>item.setAttribute("aria-selected",i===current));
+    menu.children[current].scrollIntoView({block:"nearest"})
+  };
+  menu.setOptions=values=>{close();options=values};
+  return menu
+}
 function sqlForm(action,t){
   const slot=++sqlSlot;
   const compare=action==="compare",migration=action==="migrate",grant=action==="permissions";
@@ -378,7 +423,14 @@ function sqlForm(action,t){
   const src=select([]),dst=select([]),left=environment("開発"),right=environment("UAT");
   const dry=check("dry-run",true),user=input("ロール名（複数はカンマ区切り）"),verb=select(["GRANT","DENY","REVOKE"]);
   const rights=["自動","SELECT","EXECUTE","INSERT","UPDATE","DELETE","VIEW DEFINITION"].map((s,i)=>check(s,i===0));
-  const summary=el("summary","","権限　自動"),permissions=el("details","",summary,row(...rights));
+  const summary=btn("権限　自動",()=>{
+    const previous=rights.map(c=>c.box.checked);
+    const popup=modal("権限を選択",stack(...rights),[btn("キャンセル",()=>popup.close()),primary("適用",()=>popup.close("ok"))]);
+    popup.addEventListener("close",()=>{
+      if(popup.returnValue!=="ok")rights.forEach((c,i)=>c.box.checked=previous[i]);
+      summarize()
+    })
+  });
   function summarize(){
     const values=rights.filter(x=>x.box.checked).map(x=>x.textContent);
     summary.textContent="権限　"+(values.join("、")||"未選択")
@@ -398,7 +450,7 @@ function sqlForm(action,t){
   const label={snapshot:"取得",compare:"比較実行",permissions:"権限を設定",migrate:"移行を実行"}[action];
   const start=primary(label,()=>perform(grant?"grant":action)),back=btn("結果に戻る",()=>showResult(true));
   const schema=input("DB.スキーマ（空欄で維持）"),env=select(["入力どおり","開発","UAT","本番"]),side=select(["移行元","移行先"]);
-  const hints=el("datalist");hints.id="schemas"+slot;schema.setAttribute("list",hints.id);
+  const hints=schemaChoices(schema);
   const serverRow=compare?stack(row("基準",src,left),row("比較対象",dst,right)):row(migration?"移行元":"接続先",src,migration&&"移行先",migration&&dst);
   const log=btn("ログ出力",saveLog);
   let logSource="",servers=[],roles=[],prior=-1,previous="",audit=[],dirty=false,undoTimer,hasResult=false,readiness;
@@ -423,7 +475,7 @@ function sqlForm(action,t){
   async function refresh(){
     const data=await request("labels");
     const reset=JSON.stringify(servers)!==JSON.stringify(data.servers);
-    roles=data.roles;hints.replaceChildren(...data.schemas.map(s=>new Option(s,s)));
+    roles=data.roles;hints.setOptions(data.schemas);
     if(reset||!servers.length){
       servers=data.servers;
       for(const node of [src,dst])node.replaceChildren(...servers.map(s=>{
@@ -466,8 +518,13 @@ function sqlForm(action,t){
   };
   function rolesDialog(){
     const keys=user.value.split(",").map(s=>s.trim()).filter(Boolean);
-    const choices=roles.map(s=>check(s,keys.includes(s))),free=input("自由入力（カンマ区切り）",keys.filter(s=>!roles.includes(s)).join(", "));
-    const apply=()=>{user.value=[...choices.filter(c=>c.box.checked).map(c=>c.textContent),free.value].filter(Boolean).join(", ");dlg.close()};
+    const choices=roles.map(s=>check(s,keys.includes(s))),free=input("ロール名（カンマ区切り）",user.value);
+    const names=()=>free.value.split(",").map(s=>s.trim()).filter(Boolean);
+    free.oninput=()=>{const selected=names();choices.forEach(c=>c.box.checked=selected.includes(c.textContent))};
+    choices.forEach(c=>c.box.onchange=()=>{
+      free.value=[...choices.filter(x=>x.box.checked).map(x=>x.textContent),...names().filter(s=>!roles.includes(s))].join(", ")
+    });
+    const apply=()=>{user.value=names().join(", ");dlg.close()};
     const dlg=modal("権限ロール候補（複数選択）",stack(el("div","stack scroll",...choices),free),[btn("キャンセル",()=>dlg.close()),primary("適用",apply)]);
     ctrlEnter(free,apply)
   }
@@ -498,7 +555,7 @@ function sqlForm(action,t){
     if(dirty&&!await confirmAction("クリア","未保存のログがあります。保存せずにクリアしますか？"))return;
     area.value=read.box.value=user.value=schema.value="";countLines();
     env.selectedIndex=side.selectedIndex=verb.selectedIndex=mode.selectedIndex=bkMode.selectedIndex=0;
-    rights.forEach((x,i)=>x.box.checked=!i);summarize();permissions.open=false;left.reset();right.reset();targets?.fill("");
+    rights.forEach((x,i)=>x.box.checked=!i);summarize();left.reset();right.reset();targets?.fill("");
     extract.box.checked=backup.box.checked=true;bkMode.disabled=swap.box.checked=apply.box.checked=false;mode.disabled=true;
     selectDefaults();trial();audit=[];dirty=false;log.disabled=true;hasResult=false;
     out.replaceChildren();showResult(false);await request("clear")
@@ -516,7 +573,7 @@ function sqlForm(action,t){
   const entry=card(row(title(migration?"移行対象":grant?"対象と権限":compare?"SQL Serverのオブジェクトを比較":"SQL Serverから取得"),space(),(migration||grant)&&log,btn("クリア",clear)),
     serverRow,notice,hints,bulk,migration?targets.root:area,!migration&&row(count,undo));
   if(grant){
-    entry.append(row(user,btn("ロールを選択",rolesDialog),verb),row(permissions,btn("権限の説明",()=>modal("権限の説明",stack(muted("GRANT は付与、DENY は拒否、REVOKE は明示した権限設定を解除します。"),muted("SELECT は参照、EXECUTE は実行、INSERT は追加、UPDATE は更新、DELETE は削除、VIEW DEFINITION は定義の参照を許可または制限します。"))))),
+    entry.append(row(user,btn("ロールを選択",rolesDialog),verb),row(summary,btn("権限の説明",()=>modal("権限の説明",stack(muted("GRANT は付与、DENY は拒否、REVOKE は明示した権限設定を解除します。"),muted("SELECT は参照、EXECUTE は実行、INSERT は追加、UPDATE は更新、DELETE は削除、VIEW DEFINITION は定義の参照を許可または制限します。"))))),
       muted("「自動」はオブジェクトの種類に応じて権限を決めます。複数のロール名はカンマで区切ります。"));
     ctrlEnter(user,()=>start.click())
   }
@@ -560,12 +617,13 @@ function sqlForm(action,t){
     controls.disabled=true;
     try{
       await run("SQL処理",async()=>{
+        const time=recordTime();
         const record=(status,n)=>t&&kind==="snapshot"&&prefs.履歴を保存&&call("history",{page:"sql",record:{
-          time:new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,19),mode:"定義取得",
+          time,mode:"定義取得",
           status,count:String(n),options:{paths:d.paths,connection:a.key}}});
         let records;
         try{records=await request(kind,d)}
-        catch(err){await record(/中止|キャンセル|cancel/i.test(err.message)?"中止":"失敗",0);throw err}
+        catch(err){await record(err.cancelled||/中止|キャンセル|cancel/i.test(err.message)?"中止":"失敗",0);throw err}
         if(records?.result?.large){
           const [n,limit]=records.result.large;
           if(!await confirmAction("大容量テーブル",limit.toLocaleString()+" 行を超えるテーブルが "+n+" 件あります。処理を続けますか？"))return "移行を中止しました。";
@@ -605,7 +663,10 @@ function sqlForm(action,t){
     setup.append(read)
   }
   root.share=form=>{area.value=form.area.value;countLines();src.value=form.src.value;syncSelection()};
-  root.area=area;root.src=src;root.resetTrial=trial;
+  root.area=area;root.src=src;root.resetServers=selectDefaults;
+  root.leave=()=>{
+    trial();hasResult=false;out.replaceChildren();showResult(false)
+  };
   syncSelection();readiness=refresh().catch(fail);
   window.addEventListener("preferences",e=>{
     if(dir.value===e.detail.保存先)dir.value=prefs.保存先;

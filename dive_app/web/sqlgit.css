@@ -2,6 +2,9 @@
 .toolSplit>*{min-width:0}
 .toolGrip{align-self:stretch;min-height:30px;cursor:col-resize;touch-action:none;background:linear-gradient(90deg,transparent 44%,var(--line) 44% 56%,transparent 56%)}
 .toolGrip:is(:focus-visible,:hover){background:linear-gradient(90deg,transparent 35%,var(--a) 35% 65%,transparent 65%)}
+.schemaChoices{position:fixed;display:grid;overflow:auto;max-height:32vh;padding:4px;background:var(--paper);box-shadow:var(--shadow);border:1px solid var(--line);border-radius:7px;z-index:90}
+.schemaChoices button{text-align:left;white-space:normal;overflow-wrap:anywhere}
+.schemaChoices [aria-selected=true]{background:var(--hover);color:var(--a)}
 .sqlControls{display:grid;gap:14px;margin:0;padding:0;min-width:0;border:0;grid-template-columns:minmax(0,1fr)}
 .sqlForm,.sqlForm .stack,.gitWorkspace .stack{min-width:0}
 .sqlForm .row,.gitWorkspace .row{flex-wrap:wrap;gap:8px}
@@ -27,7 +30,7 @@
 .sqlForm .sqlTree{display:grid;gap:6px;max-height:58vh;overflow:auto}
 .sqlForm .sqlTree summary,.sqlForm .sqlTree button{white-space:normal;overflow-wrap:anywhere;text-align:left}
 .sqlKind,.sqlStatus{color:white;display:inline-grid;place-items:center;vertical-align:middle;flex:none}
-.sqlKind{background:#596787;font:bold 12px/1 "Segoe UI";height:22px;min-width:28px;margin-inline:5px;border-radius:4px;padding-inline:4px}
+.sqlKind{background:#596787;font:bold 12.5px/1 "Segoe UI";height:22px;width:28px;margin-inline:5px;border-radius:4.5px}
 .sqlKind[data-kind=U]{background:#19726e}
 .sqlKind[data-kind=P]{background:#386bb6}
 .sqlKind[data-kind=V]{background:#87609e}
@@ -58,7 +61,7 @@
 .gitFileList .gitKind{width:18px;text-align:center;flex:none;font:bold 11px "Segoe UI";color:var(--a)}
 .gitFileList [data-kind="U"],.gitFileList [data-kind="D"]{color:#d4483d}
 .gitFileList [data-kind="?"],.gitFileList [data-kind="A"]{color:#148559}
-.gitWorkspace .gitFilter{display:grid;gap:5px;padding:6px 0}
+.gitWorkspace .gitFilter{display:grid;overflow:hidden;gap:5px;padding:6px 0}
 .gitWorkspace .tabpanel>input,.gitWorkspace .tabpanel>textarea{width:100%;flex:none}
 .gitWorkspace textarea{min-height:48px;flex:none}
 .gitWorkspace .gitFileList button{white-space:normal;overflow-wrap:anywhere}
@@ -75,6 +78,10 @@
 .gitWorkspace .toolSplit{align-items:stretch}
 .gitWorkspace .gitPreview{padding:8px;min-width:0;overflow:auto}
 .gitWorkspace .gitHead{flex:none}
+.gitWorkspace .gitHead .toolSplit .row{flex-wrap:nowrap;gap:5px}
+.gitWorkspace .gitHead .toolSplit .row>.fill{min-width:40px}
+.gitWorkspace .gitHead select{min-width:32px;flex:1}
+.gitWorkspace .gitHead .toolGrip{margin:0 3px}
 .gitWorkspace>.toolSplit{min-height:360px;flex:1}
 .gitWorkspace .gitWorkspaceNav{min-height:0;overflow:auto}
 .gitWorkspace .gitFilters summary{cursor:pointer}
