@@ -275,7 +275,7 @@ def 比較記録を読む(フォルダ):
                 記録.コメント = コメントを読む(記録)
                 return 記録
             日時を確認(値["compared_at"])
-            値を確認(値["mode"] in ("自動", "Officeファイル", "通常ファイル"))
+            値を確認(値["mode"] in ("自動", "Officeファイル", "通常ファイル", "テキスト比較"))
             識別子 = str(UUID(値["id"]))
             値を確認(isinstance(値["targets"], list) and len(値["targets"]) >= 2)
             記録 = 比較記録(フォルダ, 値["compared_at"], 値["mode"], [入力を読む(行) for 行 in 値["targets"]], 識別子)

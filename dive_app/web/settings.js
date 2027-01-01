@@ -1,28 +1,41 @@
-function comparisonDetail(rows,index){
+function comparisonDetail(rows,index,name,request=call){
   const panel=stack(),notes=stack(),choices=select(["ファイル全体","変更前の行","変更後の行","差分行"]),number=input("行番号","1");
   number.type="number";number.min=1;number.style.maxWidth="80px";number.disabled=true;
   choices.onchange=()=>number.disabled=!choices.selectedIndex;
   const sides=["file","old","new","diff"];
+  let entries=[];
+  const pin=check("コメントを固定"),hide=check("印を隠す");
+  const shelf=stack();
+  pin.box.onchange=()=>{if(pin.box.checked)shelf.append(notes);else tabsEl.panels[2].append(notes)};
+  hide.box.onchange=()=>grid.notes(hide.box.checked?[]:entries);
+  const grid=diffTable(rows,name,pos=>edit(pos));
   function showNotes(data){
-    notes.replaceChildren(...data.map(({pos,note})=>btn(choices.options[sides.indexOf(pos.side)]?.text+" "+pos.line+"　"+note.user_id+"　"+note.text,()=>edit(pos,note.text),"ghost")))
+    entries=data;grid.notes(hide.box.checked?[]:data);
+    notes.replaceChildren(...data.map(({pos,note})=>row(btn(choices.options[sides.indexOf(pos.side)]?.text+" "+pos.line+(pos.end_line?"–"+pos.end_line:""),()=>{tabsEl.show(0);grid.jump(pos)}),muted(note.user_id+"　"+note.created_at),btn(note.text,()=>edit(pos,note.text),"ghost"))))
   }
   async function edit(pos,text=""){
+    const existing=entries.find(({pos:p})=>p.line===pos.line&&p.side===pos.side&&p.start_column==pos.start_column&&p.end_line==pos.end_line&&p.end_column==pos.end_column);
+    if(existing)text=existing.note.text;
     const field=input("コメントを入力",text,true);field.rows=6;
+    field.onkeydown=e=>{if(e.ctrlKey&&e.key==="Enter"&&field.value.trim()){e.preventDefault();save(field.value).catch(fail)}};
     const save=async value=>{
-      showNotes(await call("annotate",{index,side:pos.side,line:pos.line,text:value}));dlg.close()
+      showNotes(await request("annotate",{index,...pos,text:value}));dlg.close()
     };
     const dlg=modal("コメント",field,[text&&btn("削除",async()=>{if(await confirmAction("削除","このコメントを削除しますか？"))await save("")}),space(),primary("保存",()=>{if(field.value.trim())return save(field.value)})])
   }
   const tabsEl=tabs("差分","左右に並べる","コメント");
-  tabsEl.panels[0].append(diffTable(rows));
+  tabsEl.panels[0].append(grid);
+  request("annotations",{index}).then(data=>{if(data.length)showNotes(data)});
   tabsEl.panels[1].onshow=async()=>{
-    const pairs=await call("parallel",{index});
+    const pairs=await request("parallel",{index});
     const value=(r,i)=>r?el("pre",r[0]==="削除"?"minus":r[0]==="追加"?"plus":"",String(r[i]||"")+"  "+r[3]):"";
-    tabsEl.panels[1].replaceChildren(columns(["変更前","変更後"],pairs.map(([a,b])=>[value(a,1),value(b,2)])))
+    tabsEl.panels[1].replaceChildren(columns(["変更前","変更後"],pairs,([a,b])=>[value(a,1),value(b,2)]))
   };
   tabsEl.panels[2].append(row(choices,number,btn("コメントを追加",()=>edit({side:sides[choices.selectedIndex],line:choices.selectedIndex?+number.value:1}))),notes);
-  tabsEl.panels[2].onshow=async()=>showNotes(await call("annotations",{index}));
-  panel.append(tabsEl);return panel
+  tabsEl.panels[2].onshow=async()=>showNotes(await request("annotations",{index}));
+  const pop=btn("コメントを別窓で表示",()=>call("detach",{title:name+"　コメント",dark:body.classList.contains("dark"),changes:false,
+    rows:entries.map(({pos,note})=>["コメント",pos.side==="old"?pos.line:"",pos.side==="new"?pos.line:"",choices.options[sides.indexOf(pos.side)].text+" "+pos.line+"　"+note.user_id+"　"+note.text])}));
+  panel.jump=grid.jump;panel.append(tabsEl,row(pin,hide,pop),shelf);return panel
 }
 
 function settings(){
@@ -30,6 +43,7 @@ function settings(){
   const dialog=el("dialog","hub"),box=el("div","hubBody");
   const categories=[["基本","gear"],["外観と演出","sun"],["抽出と比較","clone"],["出力","file-lines"],["履歴","arrows-rotate"],
     ["SQL接続","database"],["個人設定の引き継ぎ","copy"],["DIVEについて","dive"]];
+  categories.push(["開発","file-code"]);
   const pages=categories.map(()=>el("div","settingsPage")),menu=[];
   let selected=-1,connections,edited=false,startWas,closing=false;
   function close(){
@@ -43,6 +57,7 @@ function settings(){
     track(navList,menu[i]);
     menu[i].focus({preventScroll:true});
     animate(pages[i],[{opacity:0,transform:"translateY("+(prev<i?9:-9)+"px)"},{opacity:1,transform:"none"}]);
+    reset.hidden=i>5;
     if(i===5&&!connections)connectionEditor().catch(fail)
   }
   function group(i,name){
@@ -83,6 +98,7 @@ function settings(){
   const effects=group(1,"演出");
   option(effects,"circle-right","アニメーション","起動、画面切り替え、選択時に動きを付けます。",field("アニメーション"),"violet");
   option(effects,"window-restore","起動アニメーション","現在のテーマでプレビューします。",btn("再生",()=>{close();setTimeout(()=>anchor("replay"),230)}));
+  option(effects,"window-restore","GPU 描画","通常はオフでメモリを節約します。動きが重い場合はオンにして再起動してください。",field("GPU描画"));
   const weather=fields.季節テーマ=select(["オフ","雪"]);weather.selectedIndex=Number(prefs.季節テーマ==="snow");
   option(effects,"sun","季節の演出","背景に雪を降らせます。",weather,"gold");
   const fonts=group(1,"フォント");
@@ -102,23 +118,39 @@ function settings(){
   option(log,"arrows-rotate","実行履歴を保存","パスや検索条件を保存し、後から復元できます。",field("履歴を保存"));
   option(log,"sun","保存日数","最大 365 日",field("履歴日数"),"gold");
   option(log,"file-lines","保存件数","画面ごとに最大 200 件",field("履歴件数"),"green");
-  const transfer=group(6,"個人設定");
-  option(transfer,"arrow-up","エクスポート","SQL 接続設定を含みます。VBA 候補と履歴は含みません。",btn("書き出す",async()=>{
-    const output=await call("pick",{mode:"folder"});if(output)toast(String(await call("settingsExport",{output})))
+  log.append(row(btn("実行ログ",()=>modal("実行ログ",stack(viewer(sessionLog.join("\n")),btn("ログを消去",()=>{sessionLog.length=0;toast("消去しました")})))),
+    btn("履歴を一括消去",async()=>{
+      if(await confirmAction("消去","全画面の実行履歴を消去しますか？")){
+        for(const page of Object.keys(names))await call("history",{page,record:[]});toast("履歴を消去しました")
+      }
+    })));
+  log.append(btn("ログを書き出す",()=>saveDialog("ログ出力",d=>call("saveLog",{...d,text:sessionLog.join("\n")}),false)));
+  const transfer=group(6,"個人設定"),withHistory=check("引き継ぎに履歴を含める（ファイルパスや検索語を含みます）");
+  transfer.append(withHistory);
+  option(transfer,"arrow-up","エクスポート","SQL 接続設定を含みます。VBA 候補は含みません。",btn("書き出す",async()=>{
+    const output=await call("pick",{mode:"folder"});if(output)toast(String(await call("settingsExport",{output,history:withHistory.box.checked})))
   }));
   option(transfer,"arrow-down","インポート","設定ファイルを読み込み、保存済みの設定に反映します。",btn("読み込む",async()=>{
     const path=await call("pick",{mode:"file"});
     if(path&&await confirmAction("読み込む","現在の設定を更新します。\n"+path)){
-      prefs=await call("settingsImport",{path});theme();close();toast("個人設定を読み込みました。接続先の変更は再起動後に反映されます。")
+      prefs=await call("settingsImport",{path,history:withHistory.box.checked});theme();close();toast("個人設定を読み込みました。接続先の変更は再起動後に反映されます。")
     }
   }),"green");
   const about=group(7,"DIVE  "+init.version);
   about.append(title("Development, Inspection & Versioning Environment"),muted("Windows Forms  ·  Microsoft Edge WebView2  ·  Python"));
-  option(about,"arrows-rotate","バージョン情報","現在のバージョン  "+init.version,btn("更新を確認",async()=>{
-    const value=await call("update");toast(value?"v"+value+" を利用できます。":"新しい版はありません。")
-  }));
-  async function connectionEditor(){
-    const data=await call("connections");connections=data;
+  option(about,"arrows-rotate","バージョン情報","現在のバージョン  "+init.version,btn("更新を確認",checkUpdate));
+  const develop=group(8,"開発");
+  option(develop,"window-restore","起動アニメーション","設定を保存せずに再生します。",btn("再生",()=>{close();setTimeout(()=>anchor("replay"),230)}));
+  let clicks=0;
+  const aboutLogo=btn(icon("dive"),async()=>{
+    if(++clicks<(prefs.開発モード?5:10))return;
+    clicks=0;await persist({開発モード:!prefs.開発モード});menu[8].hidden=!prefs.開発モード;
+    animate(aboutLogo,[{transform:"rotateY(0)"},{transform:"rotateY(360deg)"}],420)
+  },"ghost");
+  aboutLogo.setAttribute("aria-label","DIVE");about.prepend(aboutLogo);
+  async function connectionEditor(defaults=false){
+    const data=await call("connections",{defaults});connections=data;
+    pages[5].replaceChildren();
     const servers=group(5,"SQL Server"),list=select([]),editor=stack();
     list.className="fill";
     const render=index=>{
@@ -161,9 +193,21 @@ function settings(){
     const b=btn(icon(key),()=>choose(i),"ghost");
     b.append(name);navList.append(b);menu.push(b)
   });
+  menu[8].hidden=!prefs.開発モード;
   const logo=$("#logo").cloneNode(true);logo.removeAttribute("id");
   rail.append(row(logo,title("DIVE 設定")),navList,space(),muted("DIVE  v"+init.version));
-  box.append(row(heading,space(),ib("xmark","閉じる",close)),sheet,end(btn("キャンセル",close),done));
+  const reset=btn("標準に戻す",async()=>{
+    if(!await confirmAction("標準に戻す",categories[selected][0]+" の表示項目を初期値に戻します。保存すると反映されます。"))return;
+    for(const [key,x] of Object.entries(fields)){
+      if(!pages[selected].contains(x))continue;
+      const v=init.defaults[key];
+      if(key==="季節テーマ")x.selectedIndex=0;else if(x.type==="checkbox")x.checked=v;else x.value=v
+    }
+    if(selected===0)startup.checked=false;
+    if(selected===1)selector.querySelector("button").click();
+    if(selected===5){await connectionEditor(true);edited=true}
+  });
+  box.append(row(heading,space(),ib("xmark","閉じる",close)),sheet,end(reset,space(),btn("キャンセル",close),done));
   dialog.append(rail,box);body.append(dialog);dialog.oncancel=e=>{e.preventDefault();close()};
   dialog.onclose=()=>{if(dialog.querySelector("#toast"))body.append($("#toast"));dialog.remove()};
   dialog.showModal();choose(0);

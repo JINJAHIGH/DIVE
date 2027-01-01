@@ -78,6 +78,11 @@ table{width:100%;border-collapse:separate;border-spacing:0;font-size:.96em}
 td,th{border-bottom:1px solid var(--line);padding:6px 9px;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;vertical-align:top}
 th{background:var(--side);position:sticky;top:0;z-index:1}
 tr:hover td{background:var(--hover)}
+.token{color:var(--light)}.dark .token{color:var(--dark)}
+.diff mark{background:#ffd46288;color:inherit;border-bottom:2px solid #c08012}
+.mapped{display:grid;grid-template-columns:minmax(0,1fr) 18px;gap:5px}
+.diffMap{width:18px;min-height:0;height:100%;background:var(--hover);cursor:pointer;touch-action:none;border-radius:3px}
+.diffText{white-space:pre-wrap;user-select:text}
 .diff td:first-child,.diff td:nth-child(2){width:48px;color:var(--dim);text-align:right;user-select:none}
 .plus{background:#1cb95321}.minus{background:#f5484321}
 footer{grid-column:1/-1;position:relative;background:var(--side);font-size:12px;white-space:nowrap;overflow:hidden;padding:0 14px}

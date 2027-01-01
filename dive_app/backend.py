@@ -40,7 +40,7 @@ def output(data):
 class Session:
     def __init__(self, notify):
         self.report = notify
-        self.settings = preferences.設定を読む()
+        self.settings, self.warning = preferences.設定を診断()
         self.cancel = threading.Event()
         self.objects = {}
         self.saved = set()
@@ -54,31 +54,53 @@ class Session:
     def public(self):
         return {k: v for k, v in asdict(self.settings).items() if type(v) in (bool, str, int)}
 
+    @staticmethod
+    def write_history(page, records):
+        path = preferences.設定パス.with_name("recent-" + page + ".json")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile("w", encoding="utf8", dir=path.parent, delete=False) as f:
+            f.write(encode(records))
+        Path(f.name).replace(path)
+
     def recent(self, page, row=None):
         if page not in history.PAGES:
             raise ValueError("履歴の種類が不正です。")
-        if not self.settings.履歴を保存:
+        if not self.settings.履歴を保存 and row != []:
             return []
-        path = preferences.設定パス.with_name("recent-" + page + ".json")
         if row is not None:
             entries = []
             if row:
                 old = self.recent(page)
                 entries = [row] + [x for x in old if x["options"] != row["options"]]
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with NamedTemporaryFile("w", encoding="utf8", dir=path.parent, delete=False) as f:
-                f.write(encode(entries[:self.settings.履歴件数]))
-            Path(f.name).replace(path)
+            self.write_history(page, entries[:self.settings.履歴件数])
         return history.history_data(self.settings).get(page, [])
 
     def handle(self, d):
         op = d["op"]
+        if op == "clear":
+            names = {"text": ("text_session",), "files": ("record", "diffs", "pair"),
+                     "extract": ("items", "files", "source"), "search": ("matches",)}
+            for key in names[d["group"]]:
+                vars(self).pop(key, None)
+            return None
+        if d.get("textScope") and op in {"text", "diff", "pair", "findDiff", "annotate", "annotations", "parallel", "compareSave"}:
+            if not hasattr(self, "text_session"):
+                self.text_session = Session(self.report)
+            sub = self.text_session
+            sub.settings, sub.cancel = self.settings, self.cancel
+            return sub.handle({**d, "textScope": False})
+        if op == "saveLog":
+            path = output(d) / datetime.now().strftime("DIVE_%Y%m%d_%H%M%S_%f.log")
+            with path.open("x", encoding="utf-8-sig") as stream:
+                stream.write(d["text"])
+            return path
         if op == "document":
             return document()
         if op == "init":
             from . import classic, fontawesome, formats
             from .cli import 引数解析器
             from .commands import コマンド解析器
+            from .gui import syntax
             from .sql import swap
             try:
                 servers, _ = self.servers()
@@ -87,23 +109,44 @@ class Session:
                 labels = []
                 self.notify(str(e))
             parser = コマンド解析器(引数解析器, __version__)
-            return dict(version=__version__, settings=self.public(), servers=labels, modes=list(swap.Mode),
+            from .sql.config import SQL候補
+            defaults = {k: v for k, v in asdict(preferences.GUI設定()).items() if type(v) in (bool, str, int)}
+            return dict(defaults=defaults, warning=self.warning,
+                        schemas=self.settings.SQLスキーマ候補 or SQL候補("SQLスキーマ候補"),
+                        roles=self.settings.SQL権限ロール候補 if self.settings.SQL権限ロール候補 is not None
+                        else SQL候補("SQL権限ロール候補"), languages=list(syntax.言語一覧), light=syntax.ライト, dark=syntax.ダーク,
+                        version=__version__, settings=self.public(), servers=labels, modes=list(swap.Mode),
                         icons=fontawesome.paths(), classic=classic.図形, colors=classic.色,
                         extensions=formats.アプリ別拡張子, start=json.loads(os.getenv("DIVE_OPEN") or "{}"),
                         help=[parser.format_help()] + [x.format_help() for x in parser._subparsers._group_actions[0].choices.values()])
+        if op == "recover":
+            if self.warning:
+                preferences.設定を復旧(再作成=True)
+                self.settings, self.warning = preferences.設定を診断()
+            return self.public()
         if op == "settingsExport":
             path = output(d) / preferences.個人設定名(self.settings.設定ファイル名)
             if path.exists():
                 raise ValueError("同じ名前の設定ファイルが既にあります。")
-            preferences.個人設定を書き出す(path, self.settings)
+            preferences.個人設定を書き出す(path, self.settings, history=history.history_data(self.settings)
+                                     if d.get("history") else None)
             return path
         if op == "settingsImport":
-            value, _ = preferences.個人設定を読み込む(d["path"], self.settings)
+            value, _, recent = preferences.個人設定を読み込む(d["path"], self.settings, with_history=True)
+            if d.get("history") and isinstance(recent, dict):
+                for page in history.PAGES:
+                    if page in recent:
+                        records = history.valid_records(page, recent[page])[:value.履歴件数]
+                        self.write_history(page, records)
             preferences.設定を保存(value)
             self.settings = value
             return self.public()
         if op == "connections":
-            from .sql.config import SQL候補
+            from .sql.config import SQL候補, SQL設定
+            if d.get("defaults"):
+                return dict(servers=[{k: v for k, v in asdict(server).items() if k != "保護値"}
+                                     for server in SQL設定()[0]], schemas=SQL候補("SQLスキーマ候補"),
+                            roles=SQL候補("SQL権限ロール候補"))
             return dict(servers=[{k: v for k, v in asdict(server).items() if k != "保護値"}
                                  for server in self.saved_connections()],
                         schemas=self.settings.SQLスキーマ候補 or SQL候補("SQLスキーマ候補"),
@@ -174,6 +217,68 @@ class Session:
             path = output(d) / datetime.now().strftime("検索結果_%Y%m%d_%H%M%S_%f.tsv")
             TSVを書き出す(path, ("path", "kind", "location", "value"), self.matches)
             return path
+        if op in ("findDiff", "findExtract"):
+            term = d["query"]
+            pattern = re.escape(term)
+            if d.get("wildcard"):
+                pattern = "".join({"*": ".*?", "?": "."}.get(c, re.escape(c)) for c in re.sub(r"\*+", "*", term))
+                if pattern == ".*?":
+                    pattern = ".+"
+            if d.get("word"):
+                pattern = rf"(?<!\w)(?:{pattern})(?!\w)"
+            rx = re.compile(pattern, 0 if d.get("caseSensitive") else re.I)
+            hits = []
+            if op == "findDiff":
+                files = list(self.diffs.values())
+                groups = ((i, (r[3] for r in files[i].行を列挙())) for i in d["visible"])
+            else:
+                groups = (((i, j, str(path)), text.splitlines()) for i, files in enumerate(self.files)
+                          for j, (path, text) in enumerate(files))
+            for key, rows in groups:
+                for n, line in enumerate(rows, 1):
+                    if rx.search(line):
+                        hits.append((key, n, line))
+                        if len(hits) == 500:
+                            return hits
+            return hits
+        if op == "sqlDiff":
+            from .diff_rows import 差分項目
+            left, right = d["before"], d["after"]
+            item = 差分項目(Path("定義.sql"), "変更" if left != right else "同一", "テキスト", left, right)
+            return list(item.行を列挙())
+        if op == "syntax":
+            from .gui import syntax
+            rows = d["rows"]
+            language = d["language"] or syntax.言語を判定(Path(d["name"]), "\n".join(r[3] for r in rows[:100]))
+            if language in syntax.追加言語:
+                spans = syntax.追加言語の差分を色分け(rows, language, "diff")
+            elif language == "SQL":
+                spans = list(syntax.SQL差分の構文(rows, "diff"))
+            elif language in ("VBA", "JSON"):
+                parse = syntax.VBAを色分け if language == "VBA" else syntax.JSONを色分け
+                spans = [list(parse(r[3])) for r in rows]
+            else:
+                spans = []
+            return dict(language=language, spans=spans)
+        if op == "textFiles":
+            from tempfile import TemporaryDirectory
+
+            from .gui.syntax import 言語の拡張子
+            from .output import テキストを保存
+            from .paths import 出力ファイル名
+            folder = output(d)
+            ext = 言語の拡張子(d["language"])
+            names = [出力ファイル名(key, getattr(self.settings, "テキスト"+key+"名"), ext) for key in ("変更前", "変更後")]
+            if Path(names[0]) == Path(names[1]):
+                raise ValueError("変更前と変更後の出力名を分けてください。")
+            with TemporaryDirectory(dir=folder) as temp:
+                for name, text in zip(names, (d["before"], d["after"])):
+                    if (folder/name).exists():
+                        raise ValueError(f"{name} は既に存在します。別の保存先を選んでください。")
+                    テキストを保存(Path(temp)/name, text)
+                for name in names:
+                    (Path(temp)/name).rename(folder/name)
+            return folder
         if op == "contents":
             return {k.as_posix(): v for k, v in self.files[d["item"]]}
         if op in ("extract", "extractLoad", "extractSave", "file"):
@@ -197,7 +302,8 @@ class Session:
         if op == "file":
             return self.files[d["item"]][d["index"]][1]
         if op == "extractSave":
-            return extraction.export(output(d), self.items, self.source, self.settings, d["html"], d["split"], d["log"])
+            items = [self.items[d["item"]]] if "item" in d else self.items
+            return extraction.export(output(d), items, self.source, self.settings, d["html"], d["split"], d["log"])
         if not lines(d["paths"]):
             raise ValueError("対象を指定してください。")
         root = Path(lines(d["paths"])[0])
@@ -218,22 +324,70 @@ class Session:
         return dict(files=[dict(name=i.label or i.name, paths=[str(k) for k, _ in f]) for i, f in zip(items, files)],
                     warnings=warnings)
 
+    def move_notes(self, record, d):
+        from dataclasses import replace
+        from difflib import SequenceMatcher
+
+        from .diff_rows import 差分一覧を取得
+
+        def values(item):
+            return [r[3] for r in next(iter(差分一覧を取得(item, 0, 1).values())).行を列挙()]
+
+        notes = self.text_record.コメント
+        record.コメント = {p: note for p, note in notes.items() if p.side == "file"}
+        for i, side in enumerate(("old", "new", "diff")):
+            if not any(p.side == side for p in notes):
+                continue
+            if side == "diff":
+                before, after = values(self.text_record), values(record)
+            else:
+                before = self.text_values[i].splitlines()
+                after = d[("before", "after")[i]].splitlines()
+            mapping = {}
+            for tag, a, b, c, e in SequenceMatcher(None, before, after).get_opcodes():
+                if tag in ("equal", "replace"):
+                    mapping.update(zip(range(a+1, b+1), range(c+1, e+1)))
+            for p, note in notes.items():
+                if p.side != side or p.line not in mapping or (p.end_line or p.line) not in mapping:
+                    continue
+                pos = replace(p, line=mapping[p.line])
+                if p.end_line:
+                    end = mapping[p.end_line]
+                    start_col = min(p.start_column, len(after[pos.line-1]))
+                    end_col = min(p.end_column, len(after[end-1]))
+                    if end > pos.line or end_col > start_col:
+                        pos = replace(pos, start_column=start_col, end_line=end, end_column=end_col)
+                    else:
+                        pos = replace(pos, start_column=None, end_line=None, end_column=None)
+                record.コメント[pos] = note
+
     def compare(self, d):
         from . import batch, comparison_export, comparison_import, comparison_store, diff_rows, file_compare
         op = d["op"]
         if op == "compare":
+            self.partial = d.get("partial", False)
             self.record = file_compare.比較を実行(d["paths"], d["mode"], None, "", self.notify,
                                           シートを含む=d["sheets"], VBA保存差分を無視=d["ignore"])
         elif op == "text":
             items = [batch.抽出項目(Path(name), None, "成功", "", {Path("テキスト比較"): d[key]}, {})
                      for name, key in (("変更前", "before"), ("変更後", "after"))]
-            self.record = comparison_store.比較記録(None, None, "テキスト比較", items)
+            record = comparison_store.比較記録(None, None, "テキスト比較", items)
+            if d.get("continueText") and getattr(self, "text_record", None) is not None:
+                self.move_notes(record, d)
+            self.partial = False
+            self.text_record = self.record = record
+            self.text_values = (d["before"], d["after"])
         elif op == "compareLoad":
+            self.partial = False
             path = Path(d["paths"])
             self.record = comparison_import.比較HTMLを読む(path) if path.is_file() else comparison_store.比較記録を読む(path)
         elif op == "compareSave":
             if d["html"]:
-                return comparison_export.export_html(output(d), self.settings, self.record, self.pair, True, None)
+                visible = None
+                if "visible" in d:
+                    selected = set(d["visible"])
+                    visible = {k: v for i, (k, v) in enumerate(self.diffs.items()) if i in selected}
+                return comparison_export.export_html(output(d), self.settings, self.record, self.pair, True, None, visible)
             return comparison_export.export_folder(output(d), self.settings, self.record, d["split"], d["log"])
         elif op in ("annotations", "annotate", "parallel"):
             from dataclasses import replace
@@ -243,9 +397,29 @@ class Session:
                 aligned = diff_rows.差分を整列(list(item.行を列挙()), item)
                 return [[aligned.全行[i] if i is not None else None for i in pair] for pair in aligned.左右]
             if op == "annotate":
-                pos = comparison_store.行参照(*self.pair, path.as_posix(), d["side"], d["line"])
+                pos = comparison_store.行参照(*self.pair, path.as_posix(), d["side"], d["line"],
+                                           d.get("start_column"), d.get("end_line"), d.get("end_column"))
                 if pos.side not in ("file", "old", "new", "diff") or type(pos.line) is not int or pos.line < 1:
                     raise ValueError("コメントの位置が不正です。")
+                bounds = (pos.start_column, pos.end_line, pos.end_column)
+                if pos.side == "file":
+                    if pos.line != 1 or any(v is not None for v in bounds):
+                        raise ValueError("ファイル全体を選び直してください。")
+                else:
+                    col = {"old": 1, "new": 2, "diff": 0}[pos.side]
+                    lengths = {(r[col] if col else n): len(r[3]) for n, r in enumerate(item.行を列挙(), 1)
+                               if not col or r[col]}
+                    if pos.line not in lengths:
+                        raise ValueError("指定した行は存在しません。")
+                    if any(v is not None for v in bounds) and not (
+                        all(type(v) is int for v in bounds)
+                        and pos.end_line in lengths and pos.line <= pos.end_line
+                        and 0 <= pos.start_column <= lengths[pos.line]
+                        and 0 <= pos.end_column <= lengths[pos.end_line]
+                        and (pos.line < pos.end_line or pos.start_column < pos.end_column)
+                        and all(i in lengths for i in range(pos.line, pos.end_line + 1))
+                    ):
+                        raise ValueError("コメントの範囲を選び直してください。")
                 old = self.record.コメント.get(pos)
                 text = d["text"].strip()
                 now, user = comparison_store.比較日時を取得(), getuser()
@@ -260,9 +434,29 @@ class Session:
         self.pair = tuple(d.get("pair", [0, 1]))
         if len(set(self.pair)) != 2:
             raise ValueError("異なる2件を指定してください。")
+        if self.partial:
+            from .folder_match import 対応を設定
+
+            class NeedMatch(Exception):
+                pass
+
+            def choose(path, options):
+                key = str(path)
+                if key not in d.get("matches", {}):
+                    raise NeedMatch(key, list(map(str, options)))
+                return next((p for p in options if str(p) == d["matches"][key]), None)
+
+            try:
+                対応を設定(self.record, *self.pair, choose)
+            except NeedMatch as exc:
+                return dict(match=exc.args, pair=self.pair)
+        from .comparison_sources import 元ファイルの一覧
         self.diffs = diff_rows.差分一覧を取得(self.record, *self.pair)
+        sources = 元ファイルの一覧(self.diffs, *(self.record.結果[i] for i in self.pair),
+                             self.record.モード, self.record.ファイル対応.get(self.pair))
         return dict(files=[str(i.パス) for i in self.record.結果],
                     notices=[i.診断 for i in self.record.結果 if i.診断],
+                    sources=[[str(p), date.isoformat() if date else None, size] for (_, p), date, size in sources.values()],
                     diffs=[[str(k), v.状態] for k, v in self.diffs.items()])
 
 

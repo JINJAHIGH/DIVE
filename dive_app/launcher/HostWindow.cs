@@ -25,6 +25,7 @@ internal sealed class HostWindow : FlatWindow
     readonly Backend backend;
     readonly NotifyIcon tray;
     bool ready, exiting;
+    static bool restart;
     readonly MemoryMappedViewAccessor handles;
     OpeningAnimation.AnimationWindow splash;
     bool restoring;
@@ -46,6 +47,8 @@ internal sealed class HostWindow : FlatWindow
         view.DefaultBackgroundColor = background;
         view.AllowExternalDrop = true;
         Controls.Add(view);
+        Activated += delegate { BeginInvoke((Action)UpdateMemoryTarget); };
+        Deactivate += delegate { BeginInvoke((Action)UpdateMemoryTarget); };
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -168,7 +171,7 @@ internal sealed class HostWindow : FlatWindow
         if (!ready || Disposing || IsDisposed || view.IsDisposed || view.CoreWebView2 == null) return;
         try
         {
-            view.CoreWebView2.MemoryUsageTargetLevel = Visible && WindowState != FormWindowState.Minimized
+            view.CoreWebView2.MemoryUsageTargetLevel = ContainsFocus && Visible && WindowState != FormWindowState.Minimized
                 ? CoreWebView2MemoryUsageTargetLevel.Normal : CoreWebView2MemoryUsageTargetLevel.Low;
         }
         catch (NotImplementedException) { } // 旧 WebView2 Runtime でも起動可能にする。
@@ -182,7 +185,7 @@ internal sealed class HostWindow : FlatWindow
             if (exiting && backend.Busy)
             {
                 e.Cancel = true;
-                exiting = false;
+                restart = exiting = false;
                 MessageBox.Show(this, "処理が完了してから終了してください。", "DIVE");
                 return;
             }
@@ -252,8 +255,16 @@ internal sealed class HostWindow : FlatWindow
                     FormWindowState.Normal : FormWindowState.Maximized; return;
                 case "hide": Close(); return;
                 case "cancel": backend.Cancel(); return;
+                case "restart":
+                    if (backend.Busy) throw new InvalidOperationException("処理が終わってから再起動してください。");
+                    restart = exiting = true;
+                    Close();
+                    return;
                 case "exit": exiting = true; Close(); return;
                 case "pick": result = Pick((string)data["mode"]); break;
+                case "detach":
+                    new DiffWindow(data, Icon).Show(this);
+                    break;
                 case "clipboard": Clipboard.SetText((string)data["text"]); break;
                 case "folder":
                     string path = (string)data["path"];
@@ -284,7 +295,9 @@ internal sealed class HostWindow : FlatWindow
         CoreWebView2Environment.SetLoaderDllFolderPath(loader);
         var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "DIVE", "WebView2");
-        var env = await CoreWebView2Environment.CreateAsync(null, profile);
+        var options = new CoreWebView2EnvironmentOptions();
+        if (!OpeningAnimation.UseGpu) options.AdditionalBrowserArguments = "--disable-gpu";
+        var env = await CoreWebView2Environment.CreateAsync(null, profile, options);
         await view.EnsureCoreWebView2Async(env);
         var core = view.CoreWebView2;
         core.Settings.AreDevToolsEnabled = false;
@@ -327,6 +340,7 @@ internal sealed class HostWindow : FlatWindow
             if (!first) { show.Set(); return; }
             RunHost(path, animate, show);
         }
+        if (restart) Process.Start(new ProcessStartInfo(Application.ExecutablePath) { UseShellExecute = false });
     }
 
     static void RunHost(string path, bool animate, EventWaitHandle show)

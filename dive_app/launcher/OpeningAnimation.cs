@@ -38,6 +38,8 @@ internal static class OpeningAnimation
             screen.Top + (screen.Height - height) / 2, width, height);
     }
 
+    internal static bool UseGpu { get; private set; }
+
     internal static Color Background(out bool animate)
     {
         animate = true;
@@ -50,6 +52,7 @@ internal static class OpeningAnimation
             if (settings != null)
             {
                 if (settings.TryGetValue("アニメーション", out value) && value is bool) animate = (bool)value;
+                UseGpu = settings.TryGetValue("GPU描画", out value) && Equals(value, true);
                 if (settings.TryGetValue("外観", out value))
                 {
                     if (Equals(value, "dark")) return Dark;

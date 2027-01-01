@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 from . import preferences
 
-PAGES = ("extract", "compare", "search", "sql")
+PAGES = ("extract", "compare", "search", "sql", "git")
 
 
 def valid_records(page, rows):
@@ -17,6 +17,8 @@ def valid_records(page, rows):
         strings, flags = ["paths"], []
         if page == "extract":
             flags = ["folder", "recursive", "sheets"]
+        elif page == "git":
+            pass
         elif page == "sql":
             strings.append("connection")
         elif page == "compare":
