@@ -17,7 +17,7 @@ button:disabled{opacity:.45;cursor:default}
 button.primary{background:var(--a);color:white;border-color:transparent}
 button.primary:hover{filter:brightness(1.12);box-shadow:0 3px 9px color-mix(in srgb,var(--a) 25%,transparent)}
 button.ghost,.nav,.bar button{background:transparent;border-color:transparent}
-.ghost:hover,.bar button:hover{background:var(--hover);color:var(--a)}
+.ghost:hover{background:var(--hover);color:var(--a)}
 .ghost{padding:6px 9px}
 .track{position:absolute;top:0;left:0;background:var(--paper);border:1px solid #7788a029;box-shadow:var(--shadow);border-radius:var(--edge);transition:transform .32s var(--ease),width .26s var(--ease);pointer-events:none}
 h1 svg{color:var(--a)}
@@ -30,7 +30,12 @@ h1 svg{width:26px;height:28px}
 .bar{padding:3px;background:var(--side);border-radius:9px;gap:2px;position:relative;align-self:start;max-width:100%;flex-wrap:wrap}
 .bar .track{border-radius:7px}
 .bar button{min-height:25px;padding:2px 13px;color:var(--dim);font-size:.94em;position:relative}
-.bar .active{color:var(--text)}
+.bar button:enabled:not(.active):hover{background:color-mix(in srgb,var(--text) 5%,transparent)}
+.bar button:enabled:not(.active):active{background:color-mix(in srgb,var(--text) 10%,transparent)}
+.bar button.active{color:var(--text);background:transparent;transition:none;touch-action:none;cursor:grab}
+.bar.dragging .track{transition:none}
+.bar.dragging,.bar.dragging button{cursor:grabbing}
+.bar.dragging button:enabled:not(.active):is(:hover,:active){background:transparent}
 #pages{padding:0 22px}
 .tabpanel{overflow:auto;padding:17px 17px 23px;gap:16px;scrollbar-gutter:stable}
 .stack{gap:13px}

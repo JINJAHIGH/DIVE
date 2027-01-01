@@ -205,6 +205,54 @@ function track(group,b){
   if(group.tagName!=="NAV"){t.style.width=b.offsetWidth+"px";t.style.height=b.offsetHeight+"px"}
   for(const n of group.querySelectorAll("button")){n.classList.toggle("active",n===b);n.setAttribute("aria-pressed",n===b)}
 }
+function draggableTabTrack(bar,root){
+  const plate=bar.firstChild;
+  let drag;
+  function move(e){
+    if(!drag||drag.id!==e.pointerId)return;
+    if(!drag.moving&&Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)<10)return;
+    drag.moving=true;
+    bar.classList.add("dragging");
+    const rect=bar.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
+    const hit=document.elementFromPoint(e.clientX,e.clientY)?.closest("button:enabled");
+    drag.target=hit?.parentNode===bar?hit:null;
+    const clamp=(v,max)=>Math.max(drag.inset,Math.min(max-drag.inset,v));
+    const left=clamp(x-drag.dx,bar.clientWidth-plate.offsetWidth);
+    const top=clamp(y-drag.dy,bar.clientHeight-plate.offsetHeight);
+    plate.style.transform="translate("+left+"px,"+top+"px)";
+  }
+  function finish(commit){
+    if(!drag)return;
+    const {id,target,pressed,moving}=drag;
+    drag=null;
+    window.removeEventListener("blur",cancel);
+    window.removeEventListener("keydown",escape,true);
+    if(bar.hasPointerCapture(id))bar.releasePointerCapture(id);
+    bar.classList.remove("dragging");
+    const dest=moving?target:pressed;
+    if(commit&&dest?.offsetWidth&&!dest.disabled&&dest.parentNode===bar){
+      root.show(Array.prototype.indexOf.call(bar.children,dest)-1);
+      dest.focus({preventScroll:true})
+    }else track(bar,bar.children[root.index+1])
+  }
+  function cancel(){finish(false)}
+  function escape(e){
+    if(e.key==="Escape"){e.preventDefault();e.stopPropagation();cancel()}
+  }
+  bar.onpointerdown=e=>{
+    const pressed=e.target.closest("button.active:enabled");
+    if(!pressed||e.button||!e.isPrimary||drag)return;
+    const rect=plate.getBoundingClientRect();
+    drag={id:e.pointerId,pressed,x:e.clientX,y:e.clientY,dx:e.clientX-rect.left,dy:e.clientY-rect.top,
+      inset:parseFloat(getComputedStyle(bar).paddingLeft)};
+    bar.setPointerCapture(e.pointerId);
+    window.addEventListener("blur",cancel);
+    window.addEventListener("keydown",escape,true)
+  };
+  bar.onpointermove=move;
+  bar.onpointerup=e=>{if(drag?.id===e.pointerId){move(e);finish(true)}};
+  bar.onlostpointercapture=bar.onpointercancel=cancel;
+}
 function tabs(...labels){
   const bar=el("div","bar",el("i","track")),nodes=labels.map(()=>el("div","tabpanel")),root=el("div","tabs",bar,...nodes);
   root.show=i=>{
@@ -218,6 +266,7 @@ function tabs(...labels){
     nodes[i].onshow?.();
   };
   labels.forEach((label,i)=>bar.append(btn(label,()=>root.show(i))));
+  draggableTabTrack(bar,root);
   new ResizeObserver(()=>track(bar,bar.children[root.index+1])).observe(bar);
   root.panels=nodes;root.show(0);return root;
 }
