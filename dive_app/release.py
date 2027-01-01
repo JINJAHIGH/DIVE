@@ -139,13 +139,19 @@ def ランチャーをビルド(リリース先=None):
             f'[assembly: AssemblyInformationalVersion("{__version__}")]\n',
             encoding="utf-8",
         )
+        sdk = ルート.parent / "vendor/webview2"
+        resources = []
+        for name in ("Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll"):
+            resources.append(f"/resource:{sdk / name},{name}")
+            if name.startswith("Microsoft."):
+                resources.append(f"/reference:{sdk / name}")
         結果 = subprocess.run([
-            コンパイラ, "/nologo", "/target:winexe", "/platform:x64", "/optimize+",
+            コンパイラ, *resources, "/nologo", "/target:winexe", "/platform:x64", "/optimize+",
             "/codepage:65001", "/utf8output", f"/out:{ランチャー名}",
             "/win32icon:app.ico", "/resource:app.ico", "/resource:release.txt",
             "/reference:System.Windows.Forms.dll,System.Drawing.dll,System.Web.Extensions.dll",
             ルート / "launcher/Program.cs", ルート / "launcher/HostWindow.cs",
-            ルート / "launcher/TaskbarIdentity.cs",
+            ルート / "launcher/TaskbarIdentity.cs", ルート / "launcher/Backend.cs",
             ルート / "launcher/OpeningAnimation.cs", ルート / "launcher/FlatWindow.cs", "Version.cs",
         ], cwd=作業, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
         if 結果.returncode:

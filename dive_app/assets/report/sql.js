@@ -1,7 +1,5 @@
-(() => {
+function showSQLObjects(root, objects) {
   const {add, button, grid, preview, search} = ReportUI;
-  const objects = JSON.parse(document.getElementById('sql-data').textContent).objects;
-  const root = document.getElementById('extract');
   const tools = add(root, 'div', null, 'rv-bar');
   const count = add(tools, 'span', objects.length + ' オブジェクト');
   const query = search(tools, 'オブジェクト・本文を検索', filter);
@@ -43,4 +41,7 @@
     } else preview(pane,body,q,'sql');
   }
   render(0);
-})();
+}
+if (document.getElementById('sql-data')) {
+  showSQLObjects(document.getElementById('extract'), JSON.parse(document.getElementById('sql-data').textContent).objects);
+}

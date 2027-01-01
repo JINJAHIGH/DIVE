@@ -1,7 +1,5 @@
-(() => {
+function showExtractedFiles(root, data) {
   const {add,grid,button,search,copy,string,preview} = ReportUI;
-  const data=JSON.parse(document.getElementById('dive-extraction').textContent);
-  const root=document.getElementById('extract');
   const pages=['概要','VBAソース','参照設定','条件付きコンパイル','Excelシート','フォーム','抽出データ'];
   const tabs=['値','数式','結合','入力規則','条件付き書式','保護','名前定義'];
   let source=0,project=0,page=0,sheet=0,tab=0,files,info,projects,index,host,nav;
@@ -131,11 +129,15 @@
       }
     }
   }
-  document.addEventListener('keydown',e=>{
+  const keyTarget = root.id === 'extract' ? document : root;
+  keyTarget.addEventListener('keydown',e=>{
     if((e.ctrlKey||e.metaKey)&&e.key==='f'){
       e.preventDefault();
       root.querySelector('input[type=search]').focus();
     }
   });
   init();
-})();
+}
+if (document.getElementById('dive-extraction')) {
+  showExtractedFiles(document.getElementById('extract'), JSON.parse(document.getElementById('dive-extraction').textContent));
+}

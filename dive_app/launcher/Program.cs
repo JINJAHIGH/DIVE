@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -22,8 +21,9 @@ internal static class Program
                 return 0;
             }
 
-            bool update = HasOption(args, "--after-update");
-            HostWindow.Run(name => StartApp(update, name), !HasOption(args, "--no-animation"));
+            AppDomain.CurrentDomain.AssemblyResolve += ResolveWebView;
+            OpeningAnimation.Initialize();
+            HostWindow.Run(BackendPath(), !HasOption(args, "--no-animation"));
             return 0;
         }
         catch (Exception error)
@@ -39,7 +39,16 @@ internal static class Program
         return Array.Exists(args, arg => string.Equals(arg, option, StringComparison.OrdinalIgnoreCase));
     }
 
-    static Process StartApp(bool update, string eventName)
+    static Assembly ResolveWebView(object sender, ResolveEventArgs args)
+    {
+        string name = new AssemblyName(args.Name).Name;
+        if (name != "Microsoft.Web.WebView2.Core" && name != "Microsoft.Web.WebView2.WinForms") return null;
+        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name + ".dll"))
+        using (var reader = new BinaryReader(stream))
+            return Assembly.Load(reader.ReadBytes((int)stream.Length));
+    }
+
+    static string BackendPath()
     {
         string folder;
         using (var reader = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("release.txt")))
@@ -55,14 +64,7 @@ internal static class Program
                 throw new FileNotFoundException("親フォルダに本体 DIVE.exe が必要です。\n" + path);
         }
         else path = LatestRelease(folder);
-        var start = new ProcessStartInfo(path, update ? "--after-update" : "") {
-            WorkingDirectory = Path.GetDirectoryName(path),
-            UseShellExecute = false
-        };
-        // 再起動やスタートアップ登録で同じ場所を使う。
-        start.EnvironmentVariables["DIVE_LAUNCHER_PATH"] = Application.ExecutablePath;
-        start.EnvironmentVariables["DIVE_READY_EVENT"] = eventName;
-        return Process.Start(start);
+        return path;
     }
 
     static string LatestRelease(string folder)

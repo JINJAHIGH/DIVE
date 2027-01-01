@@ -504,7 +504,7 @@ internal static class OpeningAnimation
 
         bool FindTarget()
         {
-            // Qtが初回レイアウトを終えてから通知する、サイドバーのロゴの実座標。
+            // WebView2が初回レイアウトを終えてから通知する、サイドバーのロゴの実座標。
             if (handles == null) return false;
             small = handles.ReadInt32(24);
             if (small < 1) return false;

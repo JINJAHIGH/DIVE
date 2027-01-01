@@ -29,6 +29,7 @@ try {
         'write' {
             if ([IO.File]::Exists($path)) {
                 $current = $shell.CreateShortcut($path)
+                if ($current.TargetPath -eq $env:DIVE_SHORTCUT_TARGET -and [string]$current.Arguments -eq [string]$env:DIVE_SHORTCUT_ARGUMENTS) { return }
                 if ($current.Arguments -or $current.Description -ne 'DIVE') { return }
             }
             if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
@@ -124,12 +125,6 @@ def 自動起動の登録を書き込む(有効, *, 更新のみ=False):
         if 更新のみ:
             return
         raise
-    if 更新のみ and 旧登録 is None:
-        from PySide6.QtCore import QFileInfo
-
-        リンク = スタートアップのリンクパス()
-        if リンク is not None and Path(QFileInfo(str(リンク)).symLinkTarget()) == 起動先[0]:
-            return
     if 旧登録 is not None:
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 起動キー, access=winreg.KEY_SET_VALUE) as キー:

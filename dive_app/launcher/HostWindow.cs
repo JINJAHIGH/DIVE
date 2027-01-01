@@ -1,3 +1,8 @@
+using System.IO;
+using System.Collections.Generic;
+using System.Web.Script.Serialization;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -11,28 +16,36 @@ using System.Windows.Forms;
 // タスクバーに出すトップレベルウィンドウは、バージョンに依存しない配布用EXEが持つ。
 internal sealed class HostWindow : FlatWindow
 {
-    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr window);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
-    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr window);
-    [DllImport("user32.dll")] static extern IntPtr SetFocus(IntPtr window);
-    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after,
-        int x, int y, int width, int height, int flags);
-
-    const int WM_CLOSE = 0x10, WM_SETFOCUS = 7, WM_NCCALCSIZE = 0x83, WM_GETMINMAXINFO = 0x24;
-    const int ReplayAnimation = 0x8002; // WM_APP + 2
+    [DllImport("user32.dll")] static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] static extern int GetMessagePos();
+    const int WM_NCCALCSIZE = 0x83, WM_GETMINMAXINFO = 0x24;
+    readonly WebView2 view = new WebView2();
+    readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+    readonly Backend backend;
+    readonly NotifyIcon tray;
+    bool ready, exiting;
     readonly MemoryMappedViewAccessor handles;
     OpeningAnimation.AnimationWindow splash;
-    IntPtr child;
     bool restoring;
-    bool minimized;
 
-    HostWindow(Icon icon, Color background, MemoryMappedViewAccessor handles)
+    HostWindow(Backend backend, Icon icon, Color background, MemoryMappedViewAccessor handles)
     {
         this.handles = handles;
         Text = "DIVE.exe";
         Icon = icon;
         BackColor = background;
+        this.backend = backend;
         OpeningAnimation.Place(this);
+        tray = new NotifyIcon { Icon = icon, Text = "DIVE", ContextMenuStrip = new ContextMenuStrip() };
+        tray.DoubleClick += delegate { Restore(); };
+        tray.ContextMenuStrip.Items.Add("DIVE を表示", null, delegate { Restore(); });
+        tray.ContextMenuStrip.Items.Add("終了", null, delegate { exiting = true; Close(); });
+        Padding = new Padding(4);
+        view.Dock = DockStyle.Fill;
+        view.DefaultBackgroundColor = background;
+        view.AllowExternalDrop = true;
+        Controls.Add(view);
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -66,12 +79,17 @@ internal sealed class HostWindow : FlatWindow
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == ReplayAnimation)
+        if (m.Msg == 0x84 && WindowState == FormWindowState.Normal)
         {
-            if (child != IntPtr.Zero && m.WParam == child && GetParent(child) == Handle
-                && Visible && WindowState != FormWindowState.Minimized && splash == null)
-                Animate(true);
-            return;
+            Point p = PointToClient(new Point(unchecked((int)m.LParam.ToInt64())));
+            int x = p.X < 4 ? -1 : p.X >= Width - 4 ? 1 : 0;
+            int y = p.Y < 4 ? -1 : p.Y >= Height - 4 ? 1 : 0;
+            if (x != 0 || y != 0)
+            {
+                m.Result = new IntPtr(y == 0 ? (x < 0 ? 10 : 11) :
+                    (y < 0 ? 12 : 15) + (x < 0 ? 1 : x > 0 ? 2 : 0));
+                return;
+            }
         }
         if (m.Msg == WM_NCCALCSIZE) { m.Result = IntPtr.Zero; return; }
         if (m.Msg == 0x47) // WM_WINDOWPOSCHANGED
@@ -83,16 +101,7 @@ internal sealed class HostWindow : FlatWindow
                 splash.Bounds = Bounds;
             return;
         }
-        if (m.Msg == WM_CLOSE)
-        {
-            // SQLの中断、常駐、終了予約は本体のcloseEventだけが判断する。
-            if (child != IntPtr.Zero && IsWindowEnabled(child))
-                PostMessage(child, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
-            return;
-        }
         base.WndProc(ref m);
-        if (m.Msg == WM_SETFOCUS && child != IntPtr.Zero && IsWindowEnabled(child))
-            SetFocus(child);
         if (m.Msg == WM_GETMINMAXINFO)
         {
             // 非クライアント枠をなくした分、最大化位置と寸法は作業領域そのものにする。
@@ -108,27 +117,6 @@ internal sealed class HostWindow : FlatWindow
         }
     }
 
-    void FitChild()
-    {
-        if (child == IntPtr.Zero) return;
-        bool iconic = WindowState == FormWindowState.Minimized;
-        if (minimized != iconic)
-        {
-            // 子窓自身のWindowStateは変わらない。最小化中はQt側の背景描画を止める。
-            minimized = iconic;
-            PostMessage(child, 0x8001, IntPtr.Zero, IntPtr.Zero); // WM_APP + 1
-        }
-        if (iconic) return;
-        // SWP_NOZORDER | SWP_NOACTIVATE。子を動かしても、入力中の部品からフォーカスを奪わない。
-        SetWindowPos(child, IntPtr.Zero, 0, 0, ClientSize.Width, ClientSize.Height, 0x14);
-    }
-
-    protected override void OnResize(EventArgs e)
-    {
-        base.OnResize(e);
-        FitChild();
-    }
-
     void Animate(bool replay = false)
     {
         try
@@ -137,10 +125,10 @@ internal sealed class HostWindow : FlatWindow
             bool enabled;
             Color background = replay ? OpeningAnimation.Background(out enabled) : BackColor;
             splash = new OpeningAnimation.AnimationWindow(
-                () => child != IntPtr.Zero, handles, background, this, replay);
+                () => ready, handles, background, this, replay);
             splash.FormClosed += delegate {
                 splash = null;
-                if (child == IntPtr.Zero) Hide();
+                if (!ready) return;
                 else if (Visible) Activate();
             };
             if (!replay) Show();
@@ -151,62 +139,247 @@ internal sealed class HostWindow : FlatWindow
             Debug.WriteLine(error);
             if (splash != null) splash.Dispose();
             splash = null;
-            if (!replay) Hide();
+            Show();
         }
     }
 
-    void WaitForApp(Task<Process> launch, EventWaitHandle ready)
+    void Restore()
     {
-        using (var timer = new System.Windows.Forms.Timer { Interval = 32 })
+        Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+        view.Focus();
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        UpdateMemoryTarget();
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        UpdateMemoryTarget();
+    }
+
+    void UpdateMemoryTarget()
+    {
+        if (!ready || Disposing || IsDisposed || view.IsDisposed || view.CoreWebView2 == null) return;
+        try
         {
-            timer.Tick += delegate {
-                if (!launch.IsCompleted) return;
-                if (launch.IsFaulted || launch.Result.HasExited)
-                {
-                    Application.ExitThread();
-                    return;
-                }
-                if (child != IntPtr.Zero || !ready.WaitOne(0)) return;
-                IntPtr window = new IntPtr(handles.ReadInt64(8));
-                if (window == IntPtr.Zero || GetParent(window) != Handle)
-                {
-                    // 旧版など、独立した画面を表示した場合。
-                    Application.ExitThread();
-                    return;
-                }
-                child = window;
-                FitChild();
-                if (!Visible) Show();
-                timer.Interval = 500;
-            };
-            timer.Start();
-            Application.Run();
+            view.CoreWebView2.MemoryUsageTargetLevel = Visible && WindowState != FormWindowState.Minimized
+                ? CoreWebView2MemoryUsageTargetLevel.Normal : CoreWebView2MemoryUsageTargetLevel.Low;
         }
-        using (var app = launch.GetAwaiter().GetResult())
+        catch (NotImplementedException) { } // 旧 WebView2 Runtime でも起動可能にする。
+        catch (COMException error) { Debug.WriteLine(error); }
+    }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (ready && e.CloseReason == CloseReason.UserClosing)
         {
-            if (!ready.WaitOne(0) && app.HasExited && app.ExitCode != 0)
-                throw new InvalidOperationException("本体が起動中に終了しました。終了コード " + app.ExitCode);
+            if (exiting && backend.Busy)
+            {
+                e.Cancel = true;
+                exiting = false;
+                MessageBox.Show(this, "処理が完了してから終了してください。", "DIVE");
+                return;
+            }
+            if (!exiting) { e.Cancel = true; Hide(); tray.Visible = true; return; }
+        }
+        base.OnFormClosing(e);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && tray != null) tray.Dispose();
+        base.Dispose(disposing);
+    }
+
+    const string Origin = "https://dive.invalid/";
+    string Pick(string mode)
+    {
+        if (mode == "folder")
+        {
+            using (var dlg = new FolderBrowserDialog())
+                return dlg.ShowDialog(this) == DialogResult.OK ? dlg.SelectedPath : "";
+        }
+        using (var dlg = new OpenFileDialog { Multiselect = mode == "files" })
+            return dlg.ShowDialog(this) == DialogResult.OK ? String.Join("\n", dlg.FileNames) : "";
+    }
+
+    void Send(string message)
+    {
+        if (!IsDisposed && view.CoreWebView2 != null && view.Source.AbsoluteUri == Origin)
+            view.CoreWebView2.PostWebMessageAsJson(message);
+    }
+
+    async void Message(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if (e.Source != Origin) return;
+        int id = 0;
+        try
+        {
+            var data = json.Deserialize<Dictionary<string,object>>(e.WebMessageAsJson);
+            id = (int)data["id"];
+            string op = (string)data["op"];
+            string result = null;
+            switch (op)
+            {
+                case "ready":
+                    Target(data);
+                    ready = true;
+                    UpdateMemoryTarget();
+                    view.Focus();
+                    return;
+                case "drop":
+                    var paths = new List<string>();
+                    foreach (object obj in e.AdditionalObjects)
+                        if (obj is CoreWebView2File) paths.Add(((CoreWebView2File)obj).Path);
+                    result = String.Join("\n", paths);
+                    break;
+                case "replay":
+                    Target(data);
+                    if (splash == null) Animate(true);
+                    return;
+                case "drag":
+                    ReleaseCapture();
+                    PostMessage(Handle, 0xa1, new IntPtr(2), new IntPtr(GetMessagePos()));
+                    return;
+                case "min": WindowState = FormWindowState.Minimized; return;
+                case "max": WindowState = WindowState == FormWindowState.Maximized ?
+                    FormWindowState.Normal : FormWindowState.Maximized; return;
+                case "hide": Close(); return;
+                case "cancel": backend.Cancel(); return;
+                case "exit": exiting = true; Close(); return;
+                case "pick": result = Pick((string)data["mode"]); break;
+                case "clipboard": Clipboard.SetText((string)data["text"]); break;
+                case "folder":
+                    string path = (string)data["path"];
+                    if (!Directory.Exists(path)) throw new DirectoryNotFoundException(path);
+                    Process.Start(new ProcessStartInfo(Path.GetFullPath(path)) { UseShellExecute = true });
+                    break;
+                default:
+                    var response = await backend.Call(e.WebMessageAsJson, Send);
+                    Send(response);
+                    return;
+            }
+            Send(json.Serialize(new { id, result }));
+        }
+        catch (Exception error) { Send(json.Serialize(new { id, error = error.Message })); }
+    }
+
+    void Target(Dictionary<string,object> data)
+    {
+        handles.Write(16, view.Left + Convert.ToInt32(data["x"]));
+        handles.Write(20, view.Top + Convert.ToInt32(data["y"]));
+        handles.Write(24, Convert.ToInt32(data["size"]));
+        handles.Write(28, ColorTranslator.FromHtml((string)data["color"]).ToArgb());
+    }
+
+    async Task LoadApp(string loader)
+    {
+        var doc = backend.Connect();
+        CoreWebView2Environment.SetLoaderDllFolderPath(loader);
+        var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "DIVE", "WebView2");
+        var env = await CoreWebView2Environment.CreateAsync(null, profile);
+        await view.EnsureCoreWebView2Async(env);
+        var core = view.CoreWebView2;
+        core.Settings.AreDevToolsEnabled = false;
+        core.Settings.AreDefaultContextMenusEnabled = false;
+        core.Settings.IsZoomControlEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        core.Settings.AreHostObjectsAllowed = false;
+        core.Settings.IsPasswordAutosaveEnabled = false;
+        core.Settings.IsGeneralAutofillEnabled = false;
+        bool loaded = false;
+        core.NavigationStarting += (s,e) => {
+            e.Cancel = e.Uri != Origin || loaded;
+            if (!e.Cancel) loaded = true;
+        };
+        core.NewWindowRequested += (s,e) => e.Handled = true;
+        core.PermissionRequested += (s,e) => e.State = CoreWebView2PermissionState.Deny;
+        core.DownloadStarting += (s,e) => e.Cancel = true;
+        core.WebMessageReceived += Message;
+        var reply = json.Deserialize<Dictionary<string,object>>(await doc);
+        if (reply.ContainsKey("error")) throw new IOException((string)reply["error"]);
+        byte[] page = System.Text.Encoding.UTF8.GetBytes((string)reply["result"]);
+        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+        core.WebResourceRequested += (s,e) => {
+            bool allow = e.Request.Uri == Origin && e.ResourceContext == CoreWebView2WebResourceContext.Document;
+            e.Response = env.CreateWebResourceResponse(allow ? new MemoryStream(page) : null,
+                allow ? 200 : 403, allow ? "OK" : "Forbidden",
+                "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store");
+        };
+        core.Navigate(Origin);
+    }
+
+    internal static void Run(string path, bool animate)
+    {
+        string key = @"Local\DIVE.Web." + System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
+        if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DIVE_OPEN"))) key += Guid.NewGuid().ToString("N");
+        bool first;
+        using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, key, out first))
+        {
+            if (!first) { show.Set(); return; }
+            RunHost(path, animate, show);
         }
     }
 
-    internal static void Run(Func<string, Process> start, bool animate)
+    static void RunHost(string path, bool animate, EventWaitHandle show)
     {
-        OpeningAnimation.Initialize();
         bool enabled;
-        Color background = OpeningAnimation.Background(out enabled);
-        string name = @"Local\DIVE-Ready-" + Guid.NewGuid().ToString("N");
-        using (var ready = new EventWaitHandle(false, EventResetMode.ManualReset, name))
-        using (var shared = MemoryMappedFile.CreateNew(name + "-Host", 32))
-        using (var handles = shared.CreateViewAccessor())
-        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico"))
-        using (var icon = new Icon(stream))
-        using (var host = new HostWindow(icon, background, handles))
+        Color bg = OpeningAnimation.Background(out enabled);
+        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "DIVE", "WebView2Loader", "1.0.4402.50");
+        Directory.CreateDirectory(root);
+        string loader = Path.Combine(root, "WebView2Loader.dll");
+        var assembly = Assembly.GetExecutingAssembly();
+        using (var source = assembly.GetManifestResourceStream("WebView2Loader.dll"))
+        using (var reader = new BinaryReader(source))
         {
-            // Qt側と共有するのは親・子のHWNDと、着地点の中心座標・幅（物理ピクセル）。
-            handles.Write(0, host.Handle.ToInt64());
-            var launch = Task.Run(() => start(name));
-            if (animate && enabled) host.Animate();
-            host.WaitForApp(launch, ready);
+            var bytes = reader.ReadBytes((int)source.Length);
+            if (!File.Exists(loader) || !System.Linq.Enumerable.SequenceEqual(bytes, File.ReadAllBytes(loader)))
+            {
+                var tmp = loader + Guid.NewGuid().ToString("N");
+                File.WriteAllBytes(tmp, bytes);
+                if (File.Exists(loader)) File.Replace(tmp, loader, null);
+                else File.Move(tmp, loader);
+            }
+        }
+        using (var backend = new Backend(path))
+        using (var shared = MemoryMappedFile.CreateNew(null, 32))
+        using (var handles = shared.CreateViewAccessor())
+        using (var stream = assembly.GetManifestResourceStream("app.ico"))
+        using (var icon = new Icon(stream))
+        using (var host = new HostWindow(backend, icon, bg, handles))
+        {
+            host.Shown += async delegate {
+                try
+                {
+                    if (animate && enabled) host.Animate();
+                    await host.LoadApp(root);
+                    await Task.Delay(20000);
+                    if (!host.IsDisposed && !host.ready) throw new TimeoutException("画面を表示できませんでした。");
+                }
+                catch (Exception error)
+                {
+                    if (host.IsDisposed) return;
+                    if (host.splash != null) host.splash.Close();
+                    MessageBox.Show(host, error.Message, "DIVE の起動エラー");
+                    host.exiting = true;
+                    host.Close();
+                }
+            };
+            var registration = ThreadPool.RegisterWaitForSingleObject(show, delegate {
+                try { if (host.IsHandleCreated) host.BeginInvoke(new Action(host.Restore)); }
+                catch (InvalidOperationException) { } // 終了と再起動が重なった場合。
+            }, null, Timeout.Infinite, false);
+            try { Application.Run(host); }
+            finally { registration.Unregister(null); }
         }
     }
 }

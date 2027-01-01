@@ -68,11 +68,12 @@ for 名前 in ("oletools", "olefile", "msoffcrypto-tool", "cryptography", "pyOpe
 同梱データ += [("dive_app/assets/DIVE.svg", "dive_app/assets")]
 同梱データ += [("dive_app/assets/report/*", "dive_app/assets/report")]
 同梱データ += [("dive_app/assets/help/*.png", "dive_app/assets/help")]
+同梱データ += [("dive_app/web/*", "dive_app/web")]
 # ── 2. ウィンドウ版の単一EXE ──────────────────────────────
 # コンソールは起動時の引数に応じてruntime.pyで接続する。
 解析定義 = Analysis(["dive.py"], pathex=[str(生成先), SPECPATH], binaries=同梱バイナリ, datas=同梱データ,
                     hiddenimports=["_dive_embedded_config"],
-                    hookspath=[], runtime_hooks=[], excludes=["dive_config", "tkinter"], noarchive=False)
+                    hookspath=[], runtime_hooks=[], excludes=["dive_config", "tkinter", "PySide6", "shiboken6"], noarchive=False)
 Pythonアーカイブ = PYZ(解析定義.pure)
 # リダイレクトされた標準入出力でも、日本語のパスをUTF-8で扱う。
 実行オプション = [("X utf8", None, "OPTION")]

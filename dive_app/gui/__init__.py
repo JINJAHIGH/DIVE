@@ -1,66 +1,26 @@
-"""GUIの起動時だけQtを読み込む。"""
+"""CLI からも配布ランチャーの WebView2 画面を開く。"""
 
-
-def app_icon():
-    from pathlib import Path
-
-    from PySide6.QtGui import QIcon
-
-    return QIcon(str(Path(__file__).resolve().parents[1] / "assets/app.ico"))
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 
 def GUIを起動(ページ="extract", パス一覧=(), 比較フォルダ=None, モード="自動", 実行=False, *, 再起動=False):
-    from PySide6.QtCore import QTimer
-    from PySide6.QtWidgets import QApplication
+    from ..release import リリース設定を読む
+    from .launcher import ランチャーを取得
 
-    from .instance import 起動受付
-    from .launcher import メイン画面を表示, 起動完了を通知
-    from .style import 基本スタイル
-    from .window import メイン画面
-
-    アプリ = QApplication([])
-    アプリ.setApplicationName("DIVE")
-    受付 = None
-    if not (パス一覧 or 比較フォルダ or ページ != "extract" or 実行):
-        受付 = 起動受付(アプリ)
-        if not 受付.開始(再起動=再起動):
-            return 1 if 再起動 else 0
-        アプリ.aboutToQuit.connect(受付.終了)
-    基本スタイル(アプリ)
-    アイコン = app_icon()
-    アプリ.setWindowIcon(アイコン)
-    画面 = メイン画面()
-    if 受付 is not None:
-        受付.表示要求を受ける(画面.ウィンドウを表示)
-    画面.常駐を開始(アイコン)
-    # 初回のページ構築がタブのアニメーションに割り込まないよう、表示前に済ませる。
-    for 番号 in range(1, 画面.ページ.count()):
-        画面.ページを準備(番号)
-    メイン画面を表示(画面)
-    起動内容を反映(画面, ページ, パス一覧, 比較フォルダ, モード, 実行)
-    QTimer.singleShot(0, lambda: 起動完了を通知(画面))
-    QTimer.singleShot(0, 画面.更新.リリース日時を取得)
-    アプリ.aboutToQuit.connect(画面.更新.中断する)
-    if 画面.設定の問題:
-        QTimer.singleShot(0, 画面.設定の復旧を案内)
-    return アプリ.exec()
-
-
-def 起動内容を反映(画面, ページ, パス一覧, 比較フォルダ, モード, 実行):
-    番号 = {"extract": 0, "compare": 1, "search": 2}[ページ]
-    画面.ナビボタン.button(番号).click()
-    if 番号 == 0:
-        if パス一覧:
-            画面.対象.setText(パス一覧[0])
-        return
-    対象 = 画面.一括[番号 - 1]
-    if 番号 == 1:
-        対象.比較モード.setCurrentText(モード)
-    if 比較フォルダ:
-        対象.比較結果を開く(比較フォルダ)
-    elif パス一覧:
-        if 番号 == 2:
-            対象.入力方式.setCurrentIndex(1)
-        対象.ファイル一覧.setPlainText("\n".join(パス一覧))
-    if 実行:
-        対象.開始()
+    if os.environ.get("DIVE_READY_EVENT"):
+        from ..runtime import 通知
+        通知("DIVE", "配布用ランチャーを 1.51.46 以降に更新してください。", True)
+        return 1
+    if getattr(sys, "frozen", False):
+        _, folder = リリース設定を読む()
+        path = ランチャーを取得(folder, Path(sys.executable))
+    else:
+        path = Path(__file__).resolve().parents[2] / "dist/launcher/DIVE.exe"
+    args = dict(page=ページ, paths="\n".join(パス一覧), load=str(比較フォルダ or ""), mode=モード, run=実行)
+    env = dict(os.environ, DIVE_OPEN=json.dumps(args, ensure_ascii=False), PYINSTALLER_RESET_ENVIRONMENT="1")
+    subprocess.Popen([path], cwd=path.parent, env=env)
+    return 0

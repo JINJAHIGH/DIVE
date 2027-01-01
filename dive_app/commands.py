@@ -205,7 +205,7 @@ def 比較(引数):
     }
 
 
-def 検索(引数):
+def 検索(引数, 進捗=lambda _: None):
     from .batch import フォルダを検索, 一括抽出, 一致箇所を検索, 作業フォルダを作成
 
     if not 引数.query.strip():
@@ -220,9 +220,6 @@ def 検索(引数):
     if 引数.tsv:
         入力を上書きしない(引数.tsv, 対象)
     フォルダ = 作業フォルダを作成(引数.output, "", "検索作業")
-
-    def 進捗(_):
-        pass
 
     結果 = 一括抽出(dict.fromkeys(対象), フォルダ, 進捗, まとめ=引数.group_by_type, 詳細ログ=引数.debug_log)
     列一覧 = ("path", "kind", "location", "value")
