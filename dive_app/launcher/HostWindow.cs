@@ -342,7 +342,7 @@ internal sealed class HostWindow : FlatWindow
     }
 
     // CF_HTML stores offsets in UTF-8 bytes, including for Japanese text.
-    static void CopyText(Dictionary<string,object> data)
+    internal static void CopyText(Dictionary<string,object> data)
     {
         var text = (string)data["text"];
         var copy = new DataObject();
@@ -379,8 +379,9 @@ internal sealed class HostWindow : FlatWindow
         {
             window = new DiffWindow(data, Icon);
             detached.Add(id, window);
+            window.CommentAt += position => Send(json.Serialize(new { detachedEvent = id, action = "comment", position }));
             window.Changed += (action,index) => {
-                if (action != "changes") Restore();
+                if (action == "jump") Restore();
                 Send(json.Serialize(new { detachedEvent = id, action, index }));
             };
             window.FormClosed += delegate {
@@ -466,6 +467,23 @@ internal sealed class HostWindow : FlatWindow
                     Close();
                     return;
                 case "exit": RequestExit(); return;
+                case "chooseDetached":
+                case "editDetached":
+                    // WebView2 のメッセージ処理を抜けてからモーダルを表示する。
+                    await Task.Yield();
+                    DiffWindow owner;
+                    if (detached.TryGetValue((string)data["syncId"], out owner))
+                        result = op == "chooseDetached" ? (object)owner.ChooseComment((System.Collections.IList)data["labels"]) : owner.EditComment((string)data["title"], (string)data["text"]);
+                    break;
+                case "settingsBackground":
+                    // 設定を開いている間の背景用。画面はファイルに保存しない。
+                    using (var image = new MemoryStream())
+                    {
+                        await view.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
+                        if (image.Length <= 4 * 1024 * 1024)
+                            result = Convert.ToBase64String(image.GetBuffer(), 0, (int)image.Length);
+                    }
+                    break;
                 case "fonts":
                     var families = new List<string>();
                     using (var collection = new System.Drawing.Text.InstalledFontCollection())

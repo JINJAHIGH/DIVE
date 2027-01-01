@@ -3,7 +3,7 @@ const $=s=>document.querySelector(s), body=document.body, bridge=window.chrome.w
 let init,prefs,seq=0,page="",active=0,hostHidden=false;
 const requests=new Map(),pages={},nav={},replay={},histories={};
 const names={extract:["ファイル抽出","file-lines"],sql:["SQL","database"],compare:["比較","clone"],search:["検索","magnifying-glass"],git:["Git","code-branch"]};
-const motion=()=>prefs?.アニメーション&&!matchMedia("(prefers-reduced-motion: reduce)").matches;
+const motion=()=>prefs?.アニメーション;
 function animate(el,frames,duration=240){
   if(motion())el.animate(frames,{duration,easing:"cubic-bezier(.18,.78,.18,1)"});
 }
@@ -29,7 +29,7 @@ document.addEventListener("logChanged",()=>{
   logTimer=setTimeout(()=>{if(logOpen)post("logChanged",{entries:sessionLog})},100)
 });
 async function openLogWindow(){
-  await call("logWindow",{entries:sessionLog,dark:body.classList.contains("dark")});
+  await call("logWindow",{entries:sessionLog,dark:body.classList.contains("dark"),folder:prefs.保存先,name:await call("logName")});
   logOpen=true
 }
 function status(text,error=false){
@@ -38,12 +38,13 @@ function status(text,error=false){
   logLine(text,error===true?"ERROR":error||"INFO")
 }
 function toast(text,error=false,actions=[]){
-  const level=error===true?"ERROR":error||"INFO";
   const msg=String(text);
+  const level=error===true?"ERROR":error||(/失敗|できません|読み込めません/.test(msg.split("\n")[0])?"ERROR":"INFO");
   status(msg,level);
 
   if(job&&job.collect&&!actions.length){
-    if(!job.notice||level==="ERROR"||level==="WARNING"&&job.notice.level==="INFO")job.notice={msg,level};
+    const priority={INFO:0,WARNING:1,ERROR:2};
+    if(!job.notice||priority[level]>=priority[job.notice.level])job.notice={msg,level};
     return
   }
   if(document.hidden||hostHidden)post("notify",{text:msg.slice(0,240)});
@@ -57,7 +58,7 @@ function call(op,data={},files){
   const id=++seq,source=op==="clipboard"?document.activeElement:null;
   const preview=op==="git"&&data.action==="diff";
   if(preview)pendingGit++;
-  if(preview||op==="settings"&&data.settings?.自動更新確認===false)post("stopUpdate");
+  if(!manualUpdate&&(preview||op==="settings"&&data.settings?.自動更新確認===false))post("stopUpdate");
   return new Promise((resolve,reject)=>{
     requests.set(id,{resolve:value=>{if(source)copied(source);resolve(value)},reject});
     if(files)bridge.postMessageWithAdditionalObjects({id,op,...data},files);
@@ -198,6 +199,37 @@ function select(items,value){
   const node=el("select");for(const s of items)node.add(new Option(s,s));
   if(value!=null)node.value=value;return node
 }
+function languageSelect(items,value){
+  const node=select(items,value);
+  node.setAttribute("aria-label","コードの言語");
+  function open(){
+    const field=input("言語を検索"),list=el("select","fill");
+    list.size=10;list.setAttribute("aria-label","言語の候補");
+    const choose=()=>{
+      if(list.selectedIndex<0)return;
+      node.value=list.value;dlg.close();node.dispatchEvent(new Event("change",{bubbles:true}))
+    };
+    const dlg=modal("言語を選択",stack(field,list),[btn("キャンセル",()=>dlg.close()),primary("決定",choose)]);
+    function search(){
+      const term=field.value.toLowerCase().trim();
+      const found=items.filter(s=>(s+" "+(init.aliases[s]||"")).toLowerCase().includes(term));
+      list.replaceChildren(...found.map(s=>new Option(s,s)));
+      list.selectedIndex=found.length?(term?0:Math.max(0,found.indexOf(node.value))):-1
+    }
+    field.oninput=search;list.ondblclick=choose;
+    dlg.onkeydown=e=>{
+      if(e.isComposing)return;
+      if(e.key==="Enter"&&[field,list].includes(e.target)){e.preventDefault();choose()}
+      if(e.target===field&&["ArrowDown","ArrowUp"].includes(e.key)&&list.length){
+        e.preventDefault();list.selectedIndex=Math.max(0,Math.min(list.length-1,list.selectedIndex+(e.key==="ArrowDown"?1:-1)))
+      }
+    };
+    search();field.focus()
+  }
+  node.onmousedown=e=>{if(!e.button){e.preventDefault();open()}};
+  node.onkeydown=e=>{if([" ","Enter","F4"].includes(e.key)){e.preventDefault();open()}};
+  return node
+}
 function track(group,b){
   if(!b)return;
   const t=group.firstChild;
@@ -322,6 +354,116 @@ function columns(headers,rows,format=r=>r){
   };
   return outer
 }
+function copyTable(rows){
+  const table=el("table");
+  const text=rows.map(row=>{
+    const tr=table.insertRow();
+    return row.map(value=>{
+      const s=String(value??""),td=tr.insertCell();
+      if(s.length>15||!/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(s)){
+        td.setAttribute("x:str",s);td.setAttribute("style","mso-number-format:\\@;white-space:pre")
+      }
+      s.split(/\r\n?|\n/).forEach((line,i)=>{
+        if(i){const br=el("br");br.setAttribute("style","mso-data-placement:same-cell");td.append(br)}
+        td.append(line)
+      });
+      return /["\t\r\n]/.test(s)?'"'+s.replaceAll('"','""')+'"':s
+    }).join("\t")
+  }).join("\n");
+  return call("clipboard",{text,html:table.outerHTML})
+}
+// 画面上の行番号と元データの番号を分け、絞り込み後も同じ対象を開く。
+function resultGrid(headers,rows,selectRow){
+  const host=el("div","resultGrid"),filters=new Map();
+  let order,view,table,anchor,focus;
+  const value=(i,c)=>String(rows[i][c]??"");
+  function range(){
+    return [Math.min(anchor.r,focus.r),Math.max(anchor.r,focus.r),Math.min(anchor.c,focus.c),Math.max(anchor.c,focus.c)]
+  }
+  function paint(){
+    if(!focus)return;
+    const [a,b,x,y]=range();
+    for(const tr of table.querySelectorAll("tbody tr")){
+      const r=+tr.dataset.row;
+      tr.classList.toggle("selected",r===focus.r);
+      for(const td of tr.cells)td.classList.toggle("chosen",r>=a&&r<=b&&td.cellIndex>=x&&td.cellIndex<=y)
+    }
+  }
+  function move(r,c,extend,scroll=false){
+    if(!view.length)return;
+    const previous=focus;
+    focus={r:Math.max(0,Math.min(r,view.length-1)),c:Math.max(0,Math.min(c,headers.length-1))};
+    if(!extend||!anchor)anchor=focus;
+    if(scroll)table.reveal(focus.r);
+    paint();
+    if(previous?.r!==focus.r)selectRow?.(view[focus.r])
+  }
+  function menu(c){
+    const field=input("値を検索"),list=el("div","stack scroll");
+    const values=[...new Set(rows.map((_,i)=>value(i,c)))].sort((a,b)=>a.localeCompare(b,"ja",{numeric:true}));
+    const chosen=new Set(filters.get(c)||values);
+    let visible;
+    function fill(){
+      visible=values.filter(v=>v.toLowerCase().includes(field.value.toLowerCase()));
+      list.replaceChildren(...visible.map(v=>{
+        const item=check(v||"（空白）",chosen.has(v));
+        item.box.onchange=()=>item.box.checked?chosen.add(v):chosen.delete(v);
+        return item
+      }))
+    }
+    const update=()=>{dlg.close();draw()};
+    const sort=dir=>{order={c,dir};update()};
+    const toggle=on=>{for(const v of visible)on?chosen.add(v):chosen.delete(v);fill()};
+    const dlg=modal(headers[c],stack(row(btn("昇順",()=>sort(1)),btn("降順",()=>sort(-1)),btn("並べ替え解除",()=>{order=null;update()})),
+      field,row(btn("すべて選択",()=>toggle(true)),btn("選択解除",()=>toggle(false))),list),
+      [btn("すべてリセット",()=>{filters.clear();order=null;update()}),btn("キャンセル",()=>dlg.close()),primary("適用",()=>{
+        if(chosen.size===values.length)filters.delete(c);else filters.set(c,chosen);
+        update()
+      })]);
+    list.style.maxHeight="36vh";field.oninput=fill;fill();field.focus()
+  }
+  function draw(){
+    view=rows.map((_,i)=>i).filter(i=>Array.from(filters).every(([c,set])=>set.has(value(i,c))));
+    if(order){
+      const {c,dir}=order,cmp=new Intl.Collator("ja",{numeric:true});
+      const numeric=/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d{1,6})?$/;
+      const rank=s=>!s?2:numeric.test(s)?0:1;
+      view.sort((i,j)=>{
+        const a=value(i,c),b=value(j,c),diff=rank(a)-rank(b);
+        return dir*(diff||(rank(a)===0?Number(a)-Number(b):cmp.compare(a,b)))
+      })
+    }
+    table=columns(headers,view,i=>rows[i]);table.classList.add("officeHistory");table.tabIndex=0;
+    table.querySelectorAll("th").forEach((th,c)=>{
+      th.append(ib("filter",headers[c]+"の絞り込み・並べ替え",()=>menu(c)));
+      th.classList.toggle("filtered",filters.has(c));
+      if(order?.c===c)th.append(order.dir===1?"↑":"↓")
+    });
+    table.onkeydown=e=>{
+      if(e.target!==table||!focus)return;
+      const {r,c}=focus;
+      const step={ArrowDown:[r+1,c],ArrowUp:[r-1,c],ArrowLeft:[r,c-1],ArrowRight:[r,c+1],Home:[0,c],End:[view.length-1,c]}[e.key];
+      if(step){e.preventDefault();move(...step,e.shiftKey,true)}
+      if(e.ctrlKey&&e.key.toLowerCase()==="a"){e.preventDefault();anchor={r:0,c:0};move(view.length-1,headers.length-1,true)}
+      if(e.ctrlKey&&e.key.toLowerCase()==="c"){
+        e.preventDefault();const [a,b,x,y]=range();
+        copyTable(view.slice(a,b+1).map(i=>rows[i].slice(x,y+1))).catch(fail)
+      }
+    };
+    function point(e){
+      const td=e.target.closest("td");if(!td)return;
+      if(e.type==="pointerdown"){e.preventDefault();table.focus({preventScroll:true})}
+      move(+td.parentNode.dataset.row,td.cellIndex,e.shiftKey||e.type==="pointerover")
+    }
+    table.onpointerdown=e=>{if(!e.button)point(e)};
+    table.onpointerover=e=>{if(e.buttons===1&&document.activeElement===table)point(e)};
+    table.addEventListener("scroll",paint);
+    host.replaceChildren(table);
+    anchor=focus=null;
+    if(view.length)move(0,0,false);else selectRow?.(-1)
+  }
+  draw();return host
+}
 function picker(items,onpick){
   const list=el("div","list"),filter=input("絞り込み");
   let current;
@@ -346,11 +488,15 @@ function diffTable(rows,name="差分",annotate,options={}){
   const changes=check("差分のみ",options.changes??defaultChanges),filter=input("差分を検索"),out=stack();
   const count=muted(""),button=btn("選択範囲にコメント",()=>annotate(selection));
   let selection=null,notes=[],current=-1,visible=[],spans=[],generation=0,layout,grid,highlight={},pinned=false;
-  const lang=select(["自動",...init.languages],options.language||"自動");
+  const lang=languageSelect(["自動",...init.languages],options.language||"自動");
   const pins=options.pins||new Set();
   function bindNotes(cell,entries,ranges){
     if(!entries.length)return ()=>null;
     const key=entry=>JSON.stringify(entry.pos);
+    function candidates(e){
+      const column=e.target.dataset.noteColumn;
+      return column==null?entries:entries.filter((entry,i)=>+column>=ranges[i][0]&&+column<ranges[i][1])
+    }
     function pointed(e){
       const column=e.target.dataset.noteColumn;
       if(column!=null){
@@ -359,15 +505,16 @@ function diffTable(rows,name="差分",annotate,options={}){
       }
       return entries.length===1?entries[0]:null
     }
-    let hover;
+    let hover=[];
     function paint(){
-      const shown=entries.filter(entry=>pinned||pins.has(key(entry))||hover===entry);
+      const shown=entries.filter(entry=>pinned||pins.has(key(entry))||hover.includes(entry));
       if(shown.length)cell.dataset.note=shown.map(({note})=>note.user_id+"　"+note.text).join("\n");
       else delete cell.dataset.note;
-      cell.classList.toggle("pinnedNote",shown.length>0)
+      cell.classList.toggle("pinnedNote",shown.length>0);
+      cell.classList.toggle("floatingNote",shown.length>0&&!pinned&&!shown.some(v=>pins.has(key(v))))
     }
-    cell.onpointerover=e=>{hover=pointed(e);paint()};
-    cell.onpointerleave=()=>{hover=null;paint()};
+    cell.onpointerover=e=>{hover=candidates(e);paint()};
+    cell.onpointerleave=()=>{hover=[];paint()};
     cell.onclick=e=>{
       const entry=pointed(e);
       if(!entry||!getSelection().isCollapsed||pinned)return;
@@ -376,6 +523,7 @@ function diffTable(rows,name="差分",annotate,options={}){
       paint()
     };
     cell.ondblclick=e=>{const entry=pointed(e);if(entry)annotate?.(entry.pos)};
+    pointed.candidates=candidates;
     paint();return pointed
   }
   const stateClass=state=>state==="削除"?"minus":state==="追加"?"plus":"";
@@ -392,7 +540,11 @@ function diffTable(rows,name="差分",annotate,options={}){
     });
     officePaint(cell,s,spans[n-1],layout?.highlights[n-1],ranges,highlight[n]);
     const pointed=bindNotes(cell,relevant,ranges);
-    const add=e=>annotate?.(selection||pointed(e)?.pos||{side:"diff",line:n});
+    const add=e=>{
+      const matches=pointed.candidates?.(e)||[];
+      if(selection||matches.length<2)return annotate?.(selection||pointed(e)?.pos||{side:"diff",line:n});
+      chooseComment(matches,annotate)
+    };
     if(annotate){
       cell.oncontextmenu=e=>{e.preventDefault();selectRange();add(e)};
       cell.onkeydown=e=>{if(e.ctrlKey&&e.code==="Space"){e.preventDefault();add(e)}}
@@ -518,6 +670,7 @@ function historyPanel(key,panel,restore){
       return [r.time.replace("T"," "),r.mode,label,r.count,r.status]
     }));
     table.classList.add("officeHistory");
+    table.classList.toggle("shortPaths",!detail.box.checked);
     const headers=Array.from(table.querySelectorAll("th"));
     function resize(){
       table.firstChild.style.minWidth=widths.reduce((sum,x)=>sum+(x||150),0)+"px";
@@ -737,11 +890,12 @@ function comparePage(){
     files.scrollTop=0
   }
   t.showInput=()=>switchView(false);
-  const windows=new Set(),settingsByPair=new Map(),collapsed=new Set(),handlers=new Map();
+  const restoreNotes=new Map(),windows=new Set(),settingsByPair=new Map(),collapsed=new Set(),handlers=new Map();
   const onWindowEvent=e=>handlers.get(e.detail.detachedEvent)?.(e.detail).catch(fail);
   const onClose=e=>forgetWindow(String(e.detail));
   function forgetWindow(id){
     windows.delete(id);handlers.delete(id);
+    restoreNotes.get(id)?.();restoreNotes.delete(id);
     if(!windows.size){
       document.removeEventListener("detachedClosed",onClose);
       document.removeEventListener("detachedEvent",onWindowEvent)
@@ -776,38 +930,65 @@ function comparePage(){
     officeNotesArea(notePanel,notes,noteAreaState[scope]);
     let sources,allowed,visible=[],selected=null,ticket=0,tree,settings,activeDetail;
     const ids=i=>scope+"-"+data.pair.join("-")+"-"+i;
-    async function visit(i,pos,edit){
+    async function visit(i,pos,edit,windowId){
       if(active||topDialog()||!out.contains(view))return;
       openPage("compare");t.show(editing?2:0);
       if(!editing)switchView(true);
       await jump(i,pos);
-      if(edit)activeDetail?.edit(pos)
+      if(edit)await activeDetail?.edit(pos,windowId)
     }
-    function listenDiff(i){
-      const id=ids(i);
-      handlers.set(id,async ({action,index})=>{
+    function listenDiff(i,rows){
+      const id=ids(i),pair=data.pair.slice(),pref=settings[i];
+      handlers.set(id,async ({action,index,position})=>{
         if(action==="changes"){
-          settings[i].changes=!!index;
-          if(selected===i)activeDetail?.syncChanges(!!index);
+          pref.changes=!!index;
+          if(ids(i)===id&&selected===i)activeDetail?.syncChanges(!!index);
           return
         }
-        await visit(i,{side:"diff",line:index+1},action==="comment")
+        if(active||topDialog()||!out.contains(view))return;
+        if(ids(i)!==id){
+          data=await match(await request("pair",{pair}));
+          selected=i;await initPair()
+        }
+        if(position){
+          const {column,...pos}=position;
+          if(column==null)return visit(i,pos,true,id);
+          const row=rows[pos.line-1];
+          const matches=data.notes[i].filter(({pos:p})=>{
+            const n=pos.side==="diff"?{diff:pos.line,old:row?.[1],new:row?.[2]}[p.side]:p.side===pos.side&&pos.line;
+            return n&&p.line<=n&&n<=(p.end_line??p.line)&&
+              (p.line!==n||column>=(p.start_column??0))&&(p.end_line!==n||column<p.end_column)
+          });
+          const pick=matches.length<2?0:await call("chooseDetached",{syncId:id,labels:matches.map(commentLabel)});
+          if(pick==null||pick<0||!windows.has(id)||id!==ids(i))return;
+          return visit(i,matches[pick]?.pos||pos,true,id)
+        }
+        await visit(i,{side:"diff",line:index+1},action==="comment",id)
       })
+    }
+    async function detachedLayout(i,rows){
+      const name=data.details[i].name,language=settings[i].language||"";
+      const [layout,syntax]=await Promise.all([request("diffLayout",{index:i}),call("syntax",{name,rows,language})]);
+      return {pairs:layout.pairs,highlights:layout.highlights,spans:syntax.spans,light:init.light,darkColors:init.dark}
     }
     const detach=async i=>{
       const id=ids(i);
       if(windows.has(id)){post("detachClose",{syncId:id});forgetWindow(id);return}
       const rows=await request("diff",{index:i});
-      listenDiff(i);
-      await showWindow({kind:"diff",syncId:id,title:data.diffs[i][0],rows,changes:settings[i].changes,dark:body.classList.contains("dark")})
+      if(id!==ids(i)||!out.contains(view))return;
+      const layout=await detachedLayout(i,rows);
+      if(id!==ids(i)||!out.contains(view))return;
+      listenDiff(i,rows);
+      await showWindow({kind:"diff",syncId:id,title:data.diffs[i][0],rows,...layout,changes:settings[i].changes,dark:body.classList.contains("dark")})
     };
     const entries=()=>data.notes.flatMap((v,i)=>v.map(note=>({...note,index:i}))).sort((a,b)=>
       a.index-b.index||a.pos.line-b.pos.line||(a.pos.start_column||0)-(b.pos.start_column||0)||a.pos.side.localeCompare(b.pos.side));
     const commentRows=()=>entries().map(({pos,note})=>["コメント",pos.side==="old"?pos.line:"",pos.side==="new"?pos.line:"",pos.path+" "+pos.line+"　"+note.user_id+"　"+note.text]);
     function drawNotes(){
-      const values=entries();notePanel.hidden=!values.length;
+      const values=entries();notePanel.hidden=!values.length||windows.has(syncId);
+      restoreNotes.set(syncId,()=>{notePanel.hidden=!entries().length});
       const listenNotes=()=>handlers.set(syncId,async ({action,index})=>{
-        const entry=entries()[index];if(entry)await visit(entry.index,entry.pos,action==="comment")
+        const entry=entries()[index];if(entry)await visit(entry.index,entry.pos,action==="comment",syncId)
       });
       if(windows.has(syncId))listenNotes();
       notes.replaceChildren(...values.map(({pos,note,index})=>row(btn(pos.path+" "+pos.line,()=>jump(index,pos)),muted(note.user_id+"　"+note.created_at),
@@ -815,6 +996,7 @@ function comparePage(){
         btn("コメントを別窓で表示／本体へ戻す",()=>{
           listenNotes();
           if(windows.has(syncId)){post("detachClose",{syncId});forgetWindow(syncId);return}
+          notePanel.hidden=true;
           return showWindow({kind:"notes",title:"コメント一覧",syncId,dark:body.classList.contains("dark"),changes:false,rows:commentRows()})
         }));
       if(windows.has(syncId))post("detachUpdate",{syncId,rows:commentRows(),changes:false})
@@ -824,11 +1006,13 @@ function comparePage(){
       const token=++ticket,rows=await request("diff",{index:i});
       if(token!==ticket||!out.contains(view))return;
       const pref=settings[i],meta=data.details[i],id=ids(i);
-      const refreshWindow=()=>{
+      const refreshWindow=async()=>{
         if(!windows.has(id))return;
-        listenDiff(i);post("detachUpdate",{syncId:id,rows,changes:pref.changes})
+        const layout=await detachedLayout(i,rows);
+        if(!windows.has(id)||token!==ticket||!out.contains(view))return;
+        listenDiff(i,rows);post("detachUpdate",{syncId:id,rows,...layout,changes:pref.changes})
       };
-      refreshWindow();
+      refreshWindow().catch(fail);
       const panel=comparisonDetail(rows,i,meta.name,request,{...pref,editing,sheet:meta.sheet,entries:data.notes[i],syncId:id,
         reveal:(row,hit)=>(row[1]?oldEdit:newEdit).frame.goTo(row[1]||row[2],hit),
         next:async()=>{
@@ -840,8 +1024,8 @@ function comparePage(){
           }
           return false
         },
-        onChanges:v=>{pref.changes=v;refreshWindow()},
-        onLanguage:v=>{pref.language=v;if(editing&&v)language.value=v},
+        onChanges:v=>{pref.changes=v;refreshWindow().catch(fail)},
+        onLanguage:v=>{pref.language=v;refreshWindow().catch(fail);if(editing&&v)language.value=v},
         paint:editing?(layout,tokens,notes,hits)=>{
           if(!out.contains(view)||ticket!==token)return;
           oldEdit.frame.paint(rows,layout,tokens,"old",notes,hits);
@@ -863,7 +1047,12 @@ function comparePage(){
       heading.onclick=()=>{
         if(heading.classList.toggle("pinnedNote"))pref.pins.add("file");else pref.pins.delete("file")
       };
-      heading.oncontextmenu=e=>{e.preventDefault();panel.edit({side:"file",line:1})};
+      heading.oncontextmenu=e=>{
+        e.preventDefault();
+        const dlg=modal(data.diffs[i][0],stack(
+          btn("ファイル自体にコメント",()=>{dlg.close();return panel.edit({side:"file",line:1})}),
+          btn("別ウィンドウで開く／本体へ戻す",()=>{dlg.close();return detach(i)})))
+      };
       detail.replaceChildren(...[!editing&&heading,meta.notice&&muted(meta.notice),panel].filter(Boolean));
       return panel
     }
@@ -922,7 +1111,7 @@ function comparePage(){
     const change=async()=>{
       const a=left.selectedIndex;let b=+right.value;
       if(a===b)b=(a+1)%data.files.length;
-      data=await match(await request("pair",{pair:[a,b]}));clearWindows(scope+"-");selected=null;await initPair()
+      data=await match(await request("pair",{pair:[a,b]}));selected=null;await initPair()
     };
     left.onchange=right.onchange=change;all.box.onchange=state.onchange=order.onchange=draw;
     const swap=ib("right-left","入れ替え",()=>{const a=left.selectedIndex;left.selectedIndex=+right.value;right.value=String(a);return change()});
@@ -970,7 +1159,7 @@ function comparePage(){
   load.append(end(primary("読み込む",()=>start(true))));files.append(src,load,fileOut);switchView(false);
   const before=input("変更前のテキストを入力または貼り付け","",true),after=input("変更後のテキストを入力または貼り付け","",true);
   before.rows=after.rows=11;before.className=after.className="mono";
-  const language=select(init.languages,"プレーンテキスト");
+  const language=languageSelect(init.languages,"プレーンテキスト");
   const oldEdit=officeEditor(before,"変更前"),newEdit=officeEditor(after,"変更後");
   let pending,textDetail,continueText=false,revision=0,queue=Promise.resolve();
   for(const [field,editor,side] of [[before,oldEdit,"old"],[after,newEdit,"new"]]){
@@ -1050,22 +1239,19 @@ function searchPage(){
     const data=await withHistory("search",mode.value,opts,
       ()=>call("search",{...opts,exclude:opts.folder?exclude.value:""}),d=>historyState(d.files.map(f=>f.status)));
     const results=tabs("一致箇所","ファイル別の処理結果"),detail=el("div","rv officePreview"),header=muted(""),area=el("div","rv");
-    const table=columns(["ファイル","種類","場所","抜粋"],data.matches,m=>[m.path.split(/[\\/]/).pop(),m.kind,m.location,String(m.value).slice(0,240)]);
-    table.classList.add("officeHistory");table.style.resize="vertical";
+    const table=resultGrid(["ファイル","種類","場所","抜粋"],data.matches.map(m=>[m.path.split(/[\\/]/).pop(),m.kind,m.location,String(m.value).slice(0,240)]),selectHit);
     function selectHit(i){
-      const m=data.matches[i];if(!m)return;
-      for(const row of table.querySelectorAll("tbody tr"))row.classList.toggle("selected",+row.dataset.row===i);
+      const m=data.matches[i];if(!m){header.textContent="";area.replaceChildren();return}
       header.textContent=m.path+"　"+m.kind+" · "+m.location;
       ReportUI.preview(area,m.value,"",m.kind==="VBAコード"?"vba":"");
       officePreview(area,{[m.location]:m.value})
     }
-    table.onclick=e=>{const tr=e.target.closest("tbody tr");if(tr)selectHit(+tr.dataset.row)};
     detail.append(header,area);results.panels[0].append(table,detail);
-    results.panels[1].append(columns(["ファイル","状態","理由"],data.files.map(f=>[f.path,f.status,f.diagnostic])));
+    results.panels[1].append(resultGrid(["ファイル","状態","理由"],data.files.map(f=>[f.path,f.status,f.diagnostic])));
     result.replaceChildren(card(row(title("一致箇所　"+data.count+" 件"),space(),
       btn("結果を閉じる",()=>{result.replaceChildren();t.show(0);t.firstChild.children[2].disabled=true;return call("clear",{group:"search"})}),
       btn("保存先を開く",()=>call("folder",{path:data.output})),primary("TSV出力",()=>saveDialog("TSV出力",d=>call("tsv",d),false))),results));
-    t.firstChild.children[2].disabled=false;t.show(1);selectHit(0);
+    t.firstChild.children[2].disabled=false;t.show(1);
     if(data.files.some(f=>f.status!=="成功"))return "検索できなかったファイルがあります。処理結果を確認してください。"
   });
   keyword.onkeydown=e=>{if(e.key==="Enter"&&!e.ctrlKey&&!e.isComposing)go()};

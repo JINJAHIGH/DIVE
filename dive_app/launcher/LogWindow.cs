@@ -15,6 +15,7 @@ internal sealed class LogWindow : Form
         WordWrap = false, BorderStyle = BorderStyle.None, Font = new Font("Consolas",10) };
     readonly List<Dictionary<string,object>> entries = new List<Dictionary<string,object>>();
     bool changing;
+    string folder = "", name = "実行ログ.txt";
 
     internal LogWindow(Icon icon, Action<string> send)
     {
@@ -47,9 +48,10 @@ internal sealed class LogWindow : Form
             changing = false;
             RefreshText();
         };
+        text.AccessibleName = "実行ログ";
         var save = new Button { Text = "TXTに書き出す…", AutoSize = true };
         save.Click += delegate {
-            using (var dlg = new SaveFileDialog { FileName = "実行ログ.txt", Filter = "テキスト (*.txt)|*.txt" })
+            using (var dlg = new SaveFileDialog { FileName = name, InitialDirectory = folder, DefaultExt = "txt", Filter = "テキスト (*.txt)|*.txt" })
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 try { File.WriteAllText(dlg.FileName, text.Text, new System.Text.UTF8Encoding(false)); }
@@ -78,13 +80,15 @@ internal sealed class LogWindow : Form
     {
         BackColor = isDark ? Color.FromArgb(48,49,54) : Color.White;
         ForeColor = isDark ? Color.WhiteSmoke : Color.FromArgb(32,33,40);
-        text.BackColor = Color.FromArgb(30,31,35);
-        text.ForeColor = Color.WhiteSmoke;
+        text.BackColor = Color.FromArgb(17,25,33);
+        text.ForeColor = Color.FromArgb(214,227,236);
         RefreshText();
     }
 
     internal void LoadEntries(Dictionary<string,object> data)
     {
+        if (data.ContainsKey("name")) name = Convert.ToString(data["name"]);
+        if (data.ContainsKey("folder")) folder = Convert.ToString(data["folder"]);
         entries.Clear();
         if (data.ContainsKey("entries"))
             foreach (Dictionary<string,object> entry in (IList)data["entries"]) entries.Add(entry);
@@ -105,8 +109,9 @@ internal sealed class LogWindow : Form
         {
             if (!enabled.Contains((string)entry["category"])) continue;
             string level = Convert.ToString(entry["level"]);
-            text.SelectionColor = level == "ERROR" || level == "CRITICAL" ? Color.Salmon
-                : level == "WARNING" ? Color.Gold : text.ForeColor;
+            text.SelectionColor = level == "ERROR" || level == "CRITICAL" ? Color.FromArgb(255,121,126)
+                : level == "WARNING" ? Color.FromArgb(255,210,123)
+                : level == "DEBUG" ? Color.FromArgb(156,174,195) : text.ForeColor;
             text.AppendText(entry["line"] + Environment.NewLine);
         }
         text.SelectionStart = follow ? text.TextLength : Math.Min(first, text.TextLength);

@@ -130,6 +130,7 @@ function officeNotesArea(panel,notes,memory){
     const start=panel.open?notes.getBoundingClientRect().height:0;
     panel.open=true;
     notes.getAnimations().forEach(a=>a.cancel());
+    if(!motion()){panel.open=show;return}
     const target=show?notes.getBoundingClientRect().height:0;
     const animation=notes.animate([{height:start+"px",opacity:show?0:1},{height:target+"px",opacity:show?1:0}],
       {duration:210,easing:"cubic-bezier(.18,.78,.18,1)"});
@@ -185,8 +186,7 @@ function officePathInput(field,multi=false,kind="folder"){
       if(/^\s*["']?(?:file:\/\/|[a-z]:[\\/]|\\\\)/i.test(raw)){
         e.preventDefault();
         const paths=officePaths(raw);
-        if(!multi&&paths.length===1){field.value=paths[0];field.dispatchEvent(new Event("input",{bubbles:true}))}
-        else add(paths)
+        add(paths,true).catch(fail)
       }
     }else{
       e.preventDefault();call("clipboardFiles").then(v=>add(v,true)).catch(fail)
@@ -375,7 +375,7 @@ function compareSheet(rows,grid,edit,entries){
     }
   }
   const filter=select(["すべて",...new Set(data.map(x=>x.kind).filter(Boolean))]);
-  const changes=check("差分のみ",prefs.表の差分のみ),area=stack(),details=code("");
+  const changes=check("差分のみ",prefs.表の差分のみ),area=stack(),details=el("div","rv officePreview"),languages=new Map();
   function draw(){
     const records=data.filter(r=>(!changes.box.checked||r.changed)&&(!filter.selectedIndex||filter.value===r.kind));
     const values=records.map(r=>[r.address,r.kind,!r.changed?"同一":!r.old.length?"追加":!r.new.length?"削除":"変更",
@@ -390,21 +390,31 @@ function compareSheet(rows,grid,edit,entries){
         const notes=entries.filter(e=>e.pos.side==="diff"&&e.pos.line===line&&e.pos.start_column===pos.start_column&&e.pos.end_column===pos.end_column);
         const cell=el("span",notes.length?"sheetValue annotated":"sheetValue",v);
         cell.tabIndex=0;cell.title=notes.map(e=>e.note.text).join("\n")||"右クリックでコメント";
-        cell.onclick=()=>details.textContent=JSON.stringify({番地:r.address,項目:r.kind,状態:values[i][2],基準:values[i][3],比較対象:values[i][4]},null,2);
+        cell.onclick=()=>{
+          const raw=j<3?JSON.stringify({番地:r.address,項目:r.kind,状態:values[i][2],基準:values[i][3],比較対象:values[i][4]},null,2):v;
+          ReportUI.preview(details,raw,"",j<3?"json":"");
+          officePreview(details,{[r.kind]:raw},languages)
+        };
         cell.oncontextmenu=e=>{e.preventDefault();edit(pos)};
         cell.onkeydown=e=>{if(e.ctrlKey&&e.code==="Space"){e.preventDefault();edit(pos)}};
         return cell
       })
     });
-    const copy=btn("表をコピー",()=>call("clipboard",{text:[["番地・範囲","項目","状態","基準","比較対象"],...values].map(r=>r.join("\t")).join("\n")}));
-    area.replaceChildren(row(filter,changes,copy),table,details)
+    const copy=btn("表をコピー",()=>copyTable([["番地・範囲","項目","状態","基準","比較対象"],...values]));
+    details.replaceChildren();area.replaceChildren(row(filter,changes,copy),table,details)
   }
   filter.onchange=changes.box.onchange=draw;
   draw();return area
 }
+function commentLabel({note}){return note.user_id+"　"+note.text}
+function chooseComment(matches,edit){
+  const dlg=modal("コメントを選択",stack(...matches.map(entry=>btn(commentLabel(entry),()=>{
+    dlg.close();return edit(entry.pos)
+  }))))
+}
 function officeSide(rows,layout,edit,entries,hide,grid){
   if(!layout)return muted("表示できる差分がありません。");
-  const choices=select(["自動",...init.languages],grid.language.value),filter=input("左右の内容を検索");
+  const choices=languageSelect(["自動",...init.languages],grid.language.value),filter=input("左右の内容を検索");
   const controls=check("差分のみ",grid.changes.checked),area=stack(),view=stack(),button=btn("選択範囲にコメント",()=>{
     const sel=getSelection();
     if(!sel.rangeCount||sel.isCollapsed)return;
@@ -433,7 +443,14 @@ function officeSide(rows,layout,edit,entries,hide,grid){
       officePaint(cell,r[3],grid.syntax()[n],layout.highlights[n],ranges);
       const pointed=grid.bindNotes(cell,notes,ranges);
       cell.tabIndex=0;
-      const add=e=>{e.preventDefault();if(!getSelection().isCollapsed)button.click();else if(line)edit(pointed(e)?.pos||{side,line})};
+      const add=e=>{
+        e.preventDefault();
+        if(!getSelection().isCollapsed)return button.click();
+        if(!line)return;
+        const matches=pointed.candidates?.(e)||[];
+        if(matches.length>1)return chooseComment(matches,edit);
+        edit(pointed(e)?.pos||{side,line})
+      };
       cell.oncontextmenu=add;cell.onkeydown=e=>{if(e.ctrlKey&&e.code==="Space")add(e)};
       return wrap
     }));
@@ -476,6 +493,7 @@ function officeSide(rows,layout,edit,entries,hide,grid){
   area.append(row(filter,choices),row(controls,button,ib("copy","左右を表でコピー",()=>officeCopy(rows,activePairs,grid.syntax(),layout))),view);return area
 }
 function officePreview(view,files,remembered=new Map()){
+  view.previewObserver?.disconnect();
   function prepare(pre){
     if(pre.dataset.ready)return;
     pre.dataset.ready="1";
@@ -484,7 +502,7 @@ function officePreview(view,files,remembered=new Map()){
     });
     top.classList.add("backTop");top.hidden=true;code.append(top);
     pre.addEventListener("scroll",()=>top.hidden=pre.scrollTop<pre.clientHeight/2);
-    const language=select(["自動",...init.languages]),field=bar.querySelector("input");
+    const language=languageSelect(["自動",...init.languages]),field=bar.querySelector("input");
     const current=view.querySelector(".rv-tabs button.active")?.textContent;
     const name=Object.keys(files).find(key=>files[key]&&pre.textContent.includes(files[key].slice(0,60)))||current||"";
     language.value=remembered.get(name)||"自動";
@@ -510,7 +528,8 @@ function officePreview(view,files,remembered=new Map()){
     if(language.selectedIndex)paint().catch(fail)
   }
   const update=()=>view.querySelectorAll(".rv-code pre:not([data-ready])").forEach(prepare);
-  new MutationObserver(update).observe(view,{childList:true,subtree:true});update()
+  view.previewObserver=new MutationObserver(update);
+  view.previewObserver.observe(view,{childList:true,subtree:true});update()
 }
 function officeTree(items,details,chosen,collapsed,onpick,context){
   const list=el("div","officeTree"),filter=input("絞り込み");
@@ -572,6 +591,7 @@ function officeSources(sources,enabled,change){
       }));
       const width=options.offsetWidth;
       options.getAnimations().forEach(a=>a.cancel());
+      if(!motion())return;
       options.animate([{width:previous+"px"},{width:width+"px"}],{duration:155,easing:"ease-out"});
       options.animate([{opacity:0},{opacity:1}],{duration:170,easing:"ease-out"})
     }

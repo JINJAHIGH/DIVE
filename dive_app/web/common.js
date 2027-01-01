@@ -7,11 +7,12 @@ function requestHide(){
   if(dlg.dispatchEvent(new Event("cancel",{cancelable:true})))dlg.close()
 }
 document.addEventListener("focusin",e=>{
-  if(e.target.matches("input,textarea,select,[contenteditable=true]"))lastFocus=new WeakRef(e.target)
+  if(e.target.matches("input,textarea,select,button,[tabindex],[contenteditable=true]"))lastFocus=new WeakRef(e.target)
 });
 function windowChanged(state){
   const wasHidden=hostHidden;
   hostHidden=state==="Hidden"||state==="Minimized";
+  body.classList.toggle("hostHidden",hostHidden);
   if(hostHidden){revealing?.skipTransition();notices.close();hideHint()}
   else{
     const max=$("#actions .maximize"),large=state==="Maximized";
@@ -62,7 +63,7 @@ const route=(()=>{
   }
   function go(back){
     const src=back?past:future,dest=back?future:past;
-    if(topDialog()||!available(src))return controls();
+    if(active||topDialog()||!available(src))return controls();
     const item=src.pop();
     dest.push(current);restoring=true;
     try{
@@ -77,7 +78,7 @@ const route=(()=>{
   for(const type of ["mousedown","mouseup","auxclick"])window.addEventListener(type,e=>{
     if(e.button!==3&&e.button!==4)return;
     e.preventDefault();
-    if(type==="mouseup")go(e.button===3)
+    if(type==="mousedown")go(e.button===3)
   },true);
   return {go,remember,controls}
 })();
@@ -102,15 +103,17 @@ function ensurePage(key){
   node.hidden=true;pages[key]=node;$("#pages").append(node)
 }
 function openPage(key){
+  const starting=!page;
   ensurePage(key);
   for(const k in pages)pages[k].hidden=k!==key;
   page=key;sidebar.selectPage(key);heading();route.remember();
-  if(!active)$("#status").textContent=$("#status").title="準備完了"
+  if(starting&&!active)$("#status").textContent=$("#status").title="準備完了"
 }
 function preparePages(){
   const queue=["compare","search","git"];
   function prepare(){
-    if(!active&&!hostHidden&&!document.hidden&&!topDialog())ensurePage(queue.shift());
+    while(queue.length&&pages[queue[0]])queue.shift();
+    if(queue.length&&!active&&!hostHidden&&!document.hidden&&!topDialog())ensurePage(queue.shift());
     if(queue.length)setTimeout(prepare,queue[0]==="git"?900:450)
   }
   setTimeout(prepare,450)
@@ -118,11 +121,11 @@ function preparePages(){
 
 function confirmAction(label,text,required,hint){
   return new Promise(resolve=>{
-    const dlg=el("dialog","confirm"),field=input("表示名を入力"),cancel=btn("キャンセル",()=>finish(false));
+    const dlg=el("dialog","confirm"),field=input(hint==="実行先のサーバー名"?"サーバー名を入力":"表示名を入力"),cancel=btn("キャンセル",()=>finish(false));
     const ok=primary(label,()=>finish(true)),content=stack(title(label),code(text));
     const options=[cancel,ok];
     if(required){
-      content.append(muted("実行先の表示名を入力してください　"+required),field);options.unshift(field);
+      content.append(muted((hint==="実行先のサーバー名"?hint:"実行先の表示名")+"を入力してください　"+required),field);options.unshift(field);
       ok.disabled=true;field.oninput=()=>ok.disabled=field.value!==required
     }
     if(hint)content.append(el("div","warning",hint));
@@ -168,8 +171,9 @@ async function restoreSettings(){
     dlg.addEventListener("close",()=>resolve(dlg.returnValue))
   });
   if(!answer)return false;
-  prefs=await call("recover",{recreate:answer==="new"});theme();
-  toast(answer==="new"?"設定を再作成しました。":"設定ファイルを退避しました。");return true
+  const {backup,...settings}=await call("recover",{recreate:answer==="new",includeBackup:true});
+  prefs=settings;theme();
+  toast((answer==="new"?"設定を再作成しました。":"設定ファイルを退避しました。")+(backup?"\n"+backup:""));return true
 }
 let openingSettings=false;
 async function openSettings(log=false){
@@ -177,7 +181,12 @@ async function openSettings(log=false){
   if(topDialog()?.openLog&&log)return topDialog().openLog();
   if(active||topDialog()){if(log)await openLogWindow();return}
   openingSettings=true;
-  try{if((log||await restoreSettings())&&!active&&!topDialog())settings(log)}
+  try{
+    if(!log&&!await restoreSettings())return;
+    if(active||topDialog())return;
+    const background=await call("settingsBackground").catch(()=>null);
+    if(!active&&!topDialog()&&!hostHidden)settings(log,background)
+  }
   finally{openingSettings=false}
 }
 async function openHelp(){
@@ -209,7 +218,8 @@ const notices=(()=>{
   let panel;
   function detail(record,full=false){
     const {msg,level}=record,[label,key]=types[level];
-    const text=el("div","noticeBody",!full&&msg.length>155?msg.slice(0,154)+"…":msg);
+    const brief=msg.trim().replace(/\s+/g," ");
+    const text=el("div","noticeBody",full?msg:brief.length>155?brief.slice(0,154)+"…":brief);
     text.title=msg;
     text.onclick=async e=>{
       if(e.ctrlKey){
@@ -240,7 +250,8 @@ const notices=(()=>{
     }
     for(const [name,items] of groups){
       const open=expanded.has(name);
-      const group=stack(title(name+"　"+items.length+"件"),detail(items[0],true));
+      const keys={"ファイル抽出":"file-lines","比較":"clone","検索":"magnifying-glass","SQL":"database","Git":"code-branch","設定":"gear"};
+      const group=stack(row(icon(keys[name]||"bell"),title(name),space(),muted(String(items.length))),detail(items[0],true));
       group.dataset.group=name;
       if(open)for(const item of items.slice(1))group.append(detail(item,true));
       if(items.length>1)group.append(btn(open?"折りたたむ":"＋"+(items.length-1)+"件の通知",()=>{
@@ -272,7 +283,7 @@ const notices=(()=>{
     if(level==="UPDATE")removeUpdate();
     if(cards.length>=3)(cards.find(c=>c.level!=="ERROR")||cards[0]).remove(true);
     const node=detail(record),frames=[{opacity:0,translate:"0 16px"},{opacity:1,translate:"0 0"}];
-    let timer,remaining=level==="WARNING"?6500:level==="INFO"?4500:0,start;
+    let timer,remaining=level==="WARNING"?6500:level==="INFO"?4500:0;
     function remove(immediate=false){
       if(!cards.includes(item))return;
       clearTimeout(timer);cards.splice(cards.indexOf(item),1);
@@ -281,9 +292,9 @@ const notices=(()=>{
     }
     function schedule(){
       if(!remaining||!cards.includes(item))return;
-      if(timer){clearTimeout(timer);timer=null;remaining=Math.max(1,remaining-(performance.now()-start))}
-      if(!hostHidden&&!document.hidden&&!node.matches(":hover,:focus-within")){
-        start=performance.now();timer=setTimeout(()=>remove(),remaining)
+      if(timer){clearTimeout(timer);timer=null}
+      if(!hostHidden&&!document.hidden&&!node.matches(":hover")){
+        timer=setTimeout(()=>remove(),remaining)
       }
     }
     const item={level,remove,pause:schedule};cards.push(item);
@@ -292,7 +303,7 @@ const notices=(()=>{
     if(actions.length)node.append(end(...actions.map(([label,action])=>btn(label,async()=>{
       await action();remove()
     }))));
-    for(const event of ["mouseenter","mouseleave","focusin","focusout"])node.addEventListener(event,schedule);
+    for(const event of ["mouseenter","mouseleave"])node.addEventListener(event,schedule);
     const parent=topDialog()||body;if(host.parentNode!==parent)parent.append(host);
     host.append(node);animate(node,frames,215);schedule()
   }
@@ -300,32 +311,41 @@ const notices=(()=>{
 })();
 
 function installUpdates(){
-  let notified,checking=false,interrupted=false;
+  let notified,checking=false,interrupted=false,interval,retry;
+  function schedule(){
+    clearTimeout(retry);
+    if(prefs.自動更新確認)retry=setTimeout(poll,30000)
+  }
   function disable(){
-    if(prefs.自動更新確認)return;
+    if(prefs.自動更新確認){
+      interval??=setInterval(poll,3600000);
+      return
+    }
+    clearInterval(interval);interval=null;clearTimeout(retry);
     notified=null;notices.removeUpdate();
-    if(checking){interrupted=true;post("stopUpdate")}
+    if(checking&&!manualUpdate){interrupted=true;post("stopUpdate")}
   }
   async function poll(){
     if(!prefs.自動更新確認)return disable();
-    if(checking)return;
-    if(active||pendingGit||requests.size)return setTimeout(poll,30000);
+    if(checking||hubUpdate)return;
+    clearTimeout(retry);
+    if(active||pendingGit||requests.size)return schedule();
     checking=true;interrupted=false;
     try{
-      const version=await call("update");
-      if(!version||version===notified||!prefs.自動更新確認||interrupted||active)return;
+      const revision=manualRevision,version=await checkUpdate(false);
+      if(revision!==manualRevision||!version||version===notified||!prefs.自動更新確認||interrupted||active)return;
       notified=version;
       toast("新しい版 v"+version+" を利用できます。","UPDATE",[
-        ["再起動",()=>fromTray("restart")],["無視",()=>{notified=null}],
+        ["再起動",()=>active?toast("処理が終わってから再起動してください。"):post("restart")],["無視",()=>{notified=null}],
         ["今後表示しない",()=>persist({自動更新確認:false})]
       ])
     }catch(err){
       if(!active&&!interrupted&&!err.cancelled)logLine(err.message,"WARNING","アプリ");
-      if(err.cancelled&&!interrupted&&prefs.自動更新確認)setTimeout(poll,30000)
+      if(err.cancelled&&!interrupted&&prefs.自動更新確認)schedule()
     }
     finally{checking=false}
   }
-  window.addEventListener("preferences",disable);setInterval(poll,3600000);poll()
+  window.addEventListener("preferences",disable);disable();poll()
 }
 const copyTimers=new WeakMap();
 function copied(source){
@@ -346,17 +366,18 @@ function helpTip(text){
   const b=ib("circle-question",text,()=>showHint(b));b.classList.add("helpTip");return b
 }
 function hideHint(){hintBox?.remove();hintBox=hintSource=null}
-function showHint(source){
+function showHint(source,event){
   if(hintSource===source)return;
   hideHint();
   if(!source?.title||source.closest("#sidebar nav"))return;
   hintSource=source;hintBox=el("div","hintBox",source.title);
   (topDialog()||body).append(hintBox);
   const r=source.getBoundingClientRect(),h=hintBox.offsetHeight;
-  hintBox.style.left=Math.max(4,Math.min(r.left,innerWidth-hintBox.offsetWidth-6))+"px";
-  hintBox.style.top=(r.bottom+h+10>innerHeight?Math.max(4,r.top-h-5):r.bottom+5)+"px"
+  hintBox.style.left=Math.max(4,Math.min(event?.clientX??r.left,innerWidth-hintBox.offsetWidth-6))+"px";
+  const y=event?.clientY??r.bottom;
+  hintBox.style.top=(y+h+21>innerHeight?Math.max(4,(event?.clientY??r.top)-h-5):y+(event?16:5))+"px"
 }
-document.addEventListener("pointerover",e=>showHint(e.target.closest("[title]")));
+document.addEventListener("pointerover",e=>showHint(e.target.closest("[title]"),e));
 document.addEventListener("pointerout",e=>{if(!hintSource?.contains(e.relatedTarget))hideHint()});
 document.addEventListener("focusout",hideHint);
 document.addEventListener("focusin",e=>{if(e.target.matches(".helpTip:focus-visible"))showHint(e.target)});
@@ -420,7 +441,6 @@ function palette(value,dark){
 }
 const systemScheme=matchMedia("(prefers-color-scheme:dark)");
 systemScheme.addEventListener("change",()=>{if(prefs?.外観==="auto")theme()});
-matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change",()=>{if(prefs)theme()});
 window.addEventListener("resize",()=>revealing?.skipTransition());
 function theme(reveal=false){
   const dark=prefs.外観==="dark"||prefs.外観==="auto"&&systemScheme.matches;
@@ -435,6 +455,8 @@ function theme(reveal=false){
   body.classList.toggle("still",!motion());
   const colors=palette(prefs.アクセントカラー,dark);
   ["--a","--hover","--selectionLine","--strong"].forEach((k,i)=>body.style.setProperty(k,colors[i]));
+  const rgb=colors[0].slice(1).match(/../g).map(c=>parseInt(c,16));
+  body.style.setProperty("--checkInk",Math.max(...rgb)+Math.min(...rgb)>308?"#181c22":"#fff");
   body.style.setProperty("--rv-accent","var(--a)");
   body.style.setProperty("--railAccent","var(--a)");
   body.style.setProperty("--size",prefs.画面サイズ+"pt");body.style.setProperty("--codeSize",prefs.コードサイズ+"pt");

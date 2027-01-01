@@ -27,6 +27,11 @@
 .officeNotes{overflow:auto;max-height:44vh}
 .officeNotes button{white-space:normal;overflow-wrap:anywhere;text-align:left}
 .officeNotes[open] .stack{animation:enter .21s var(--ease)}
+.resultGrid{min-height:90px;max-height:65vh;overflow:auto;resize:vertical;display:flex;flex-direction:column}
+.resultGrid th button{padding:2px;min-height:20px}
+.resultGrid th.filtered button{color:var(--a)}
+.resultGrid td{user-select:none;overflow-wrap:anywhere}
+.resultGrid .officeHistory tbody tr td.chosen{background:var(--selectionLine);color:var(--text)}
 .officeHistory tr.selected td{background:var(--hover);color:var(--a)}
 .officeHistory tbody tr{cursor:pointer}
 .officeHistory table{table-layout:fixed}
@@ -39,6 +44,8 @@
 .diff .annotated,.annotated{background:#ffd46288;border-bottom:2px solid #c08012}
 .diff .hit,.hit{background:#38bae385}
 .changedPart{background:#729fed4a}.plus .changedPart{background:#1aaa6166}.minus .changedPart{background:#e85b5766}
+.diffText.floatingNote,.sideCode.floatingNote,.diffText.muted[data-note]{position:relative}
+:is(.diffText,.sideCode).floatingNote[data-note]:after,.diffText.muted:not(.pinnedNote)[data-note]:hover:after{position:absolute;left:0;top:100%;z-index:5;pointer-events:none;width:max-content;max-width:min(360px,60vw);overflow-wrap:anywhere}
 .diffText.muted[data-note]:hover:after,:is(.diffText,.sideCode).pinnedNote[data-note]:after{content:attr(data-note);display:block;border-radius:6px;padding:6px;background:var(--paper);color:var(--text);font:var(--size)/1.5 "Yu Gothic UI";white-space:pre-wrap;box-shadow:var(--shadow)}
 .stack.mapped{grid-template-columns:minmax(0,1fr) auto}
 .stack.mapPair{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px}

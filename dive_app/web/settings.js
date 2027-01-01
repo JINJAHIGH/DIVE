@@ -15,8 +15,14 @@ function comparisonDetail(rows,index,name,request=call,opts={}){
     if(tabsEl.index===1)tabsEl.panels[1].onshow()
   }
   pin.box.onchange=hide.box.onchange=()=>showNotes(entries);
-  async function edit(pos){
+  async function edit(pos,windowId){
     const existing=entries.find(({pos:p})=>p.line===pos.line&&p.side===pos.side&&p.start_column==pos.start_column&&p.end_line==pos.end_line&&p.end_column==pos.end_column);
+    if(windowId){
+      const text=await call("editDetached",{syncId:windowId,title:name+"　"+choices.options[sides.indexOf(pos.side)].text+" "+pos.line,text:existing?.note.text||""});
+      if(text==null||!panel.isConnected)return;
+      const data=await request("annotate",{index,...pos,text});
+      showNotes(data);opts.updateNotes?.(data);return
+    }
     const field=input("コメントを入力",existing?.note.text||"",true);field.rows=6;
     const save=async value=>{
       const data=await request("annotate",{index,...pos,text:value});
@@ -213,8 +219,13 @@ function hubGlitch(dialog,logo){
   })
 }
 
-let hubDate,hubUpdate;
-function settings(log=false){
+let hubDate,hubUpdate,manualUpdate=false,manualRevision=0;
+function checkUpdate(manual){
+  if(manual){manualUpdate=true;manualRevision++}
+  if(!hubUpdate)hubUpdate=call("update",{manual}).finally(()=>{hubUpdate=null;manualUpdate=false});
+  return hubUpdate
+}
+function settings(log=false,background=null){
   const fields={},rail=el("div","rail"),navList=el("div","hubNav",el("i","track")),sheet=el("div","sheet"),heading=title("基本");
   const dialog=el("dialog","hub"),box=el("div","hubBody");
   const categories=[["基本","gear"],["外観","table-columns"],["SQL","database"],["出力","folder"],
@@ -310,6 +321,9 @@ function settings(log=false){
     if(typeof v==="number"){x.type="number";x.min=1}
     return x
   }
+  window.addEventListener("preferences",e=>{
+    if(e.detail.自動更新確認!==prefs.自動更新確認)fields.自動更新確認.checked=prefs.自動更新確認
+  },{signal:lifetime.signal});
   let imported=false,changes=Promise.resolve();
   const note=muted(""),instant=["サイドバー固定","外観","季節テーマ","アクセントカラー"],fontDefaults={};
   note.setAttribute("role","status");
@@ -543,8 +557,7 @@ function settings(log=false){
     if(active)return warning("処理が完了してからアップデートを確認してください。");
     update.disabled=true;result.replaceChildren(icon("magnifying-glass"),"確認中…");
     try{
-      if(!hubUpdate)hubUpdate=call("update",{manual:true}).finally(()=>hubUpdate=null);
-      const version=await hubUpdate;
+      const version=await checkUpdate(true);
       if(active)return warning("確認を中断しました。もう一度お試しください。");
       if(version)result.replaceChildren(icon("arrow-up"),"DIVE "+version+" を利用できます。",primary("再起動",()=>{
         if(active)return warning("処理が完了してから再起動してください。");
@@ -626,6 +639,14 @@ function settings(log=false){
   pages[2].classList.add("sqlSettings");pages[3].classList.add("outputSettings");
   pages[5].classList.add("logSettings");pages[7].classList.add("devSettings");
   dialog.openLog=()=>choose(5);
+  if(background){
+    const image=el("img","settingsBackground");
+    image.alt="";image.inert=true;image.src="data:image/png;base64,"+background;
+    dialog.before(image);
+    const remove=()=>{image.remove();image.removeAttribute("src")};
+    dialog.addEventListener("close",remove,{once:true});
+    for(const type of ["resize","preferences"])window.addEventListener(type,remove,{once:true,signal:lifetime.signal})
+  }
   dialog.showModal();choose(log===true?5:0);
   const observer=new ResizeObserver(align);
   observer.observe(navList);

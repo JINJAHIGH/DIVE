@@ -131,6 +131,8 @@ class Session:
                         schemas=self.settings.SQLスキーマ候補 or SQL候補("SQLスキーマ候補"),
                         roles=self.settings.SQL権限ロール候補 if self.settings.SQL権限ロール候補 is not None
                         else SQL候補("SQL権限ロール候補"), languages=list(syntax.言語一覧), light=syntax.ライト, dark=syntax.ダーク,
+                        aliases={**{k: " ".join(v) for k, v in syntax.追加言語.items()},
+                                 "VBA": "visual basic", "SQL": "sql server t-sql tsql", "プレーンテキスト": "plain text plaintext"},
                         themes=preferences.テーマ一覧, seasons=preferences.季節テーマ一覧,
                         version=__version__, settings=self.public(), servers=labels, modes=list(swap.Mode),
                         about=about_symbols.記号,
@@ -153,9 +155,12 @@ class Session:
             _, self.warning = preferences.設定を診断()
             return dict(warning=self.warning, path=str(preferences.設定パス))
         if op == "recover":
+            backup = None
             if self.warning:
-                preferences.設定を復旧(再作成=d.get("recreate", True))
+                backup = preferences.設定を復旧(再作成=d.get("recreate", True))
                 self.settings, self.warning = preferences.設定を診断()
+            if backup and d.get("includeBackup"):
+                return dict(self.public(), backup=str(backup))
             return self.public()
         if op == "discardImport":
             self.preview = None

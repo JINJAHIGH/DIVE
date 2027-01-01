@@ -88,7 +88,6 @@ summary{cursor:pointer;font-weight:600;padding:7px 0}
 
 
 body.still *,body.still *::before,body.still *::after{transition:none!important;animation:none!important}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 #status{overflow:hidden;text-overflow:ellipsis}
 body:not(.busy) .cancel{display:none}
 .cancel{min-height:22px;padding:0 9px;font-size:12px}
