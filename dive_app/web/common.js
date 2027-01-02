@@ -435,6 +435,7 @@ function hideHint(){
   hintBox=hintSource=null
 }
 function showHint(source,event){
+  if(source&&document.querySelector(".sqlCopyMenu:popover-open"))return;
   if(hintSource===source||(!source&&!hintSource))return;
   const text=source?.dataset.hint||source?.title;
   const follow=text&&event&&event.pointerType!=="touch"&&source.matches("select.sqlServer,.sqlServer option");

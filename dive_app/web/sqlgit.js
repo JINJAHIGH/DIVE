@@ -356,16 +356,6 @@ async function sqlBrowse(records,slot,compare,metadata={}){
   const caseMatch=check("大小文字"),word=check("単語"),wild=check("ワイルドカード",true),details=el("details","",el("summary","","検索条件"),row(scope,caseMatch,word,wild));
   const tree=el("div","sqlTree"),display=stack();let current=0,ticket=0,buttons=[],moveWithin=()=>false;
   let asJson=false,differences=prefs.表の差分のみ;
-  function copyMenu(e,name,folder=false){
-    e.preventDefault();
-    const popup=el("div","sqlChecks",btn(row(icon("copy"),folder?"フォルダ名をコピー":"ファイル名をコピー"),()=>{
-      popup.hidePopover();return call("clipboard",{text:name})
-    },"ghost"));
-    popup.popover="auto";root.append(popup);popup.showPopover();
-    popup.style.left=Math.min(e.clientX,innerWidth-popup.offsetWidth)+"px";
-    popup.style.top=Math.min(e.clientY,innerHeight-popup.offsetHeight)+"px";
-    popup.ontoggle=()=>{if(!popup.matches(":popover-open"))popup.remove()}
-  }
   function fill(){
     const query=filter.value.trim().replace(/[.+^${()|[\]\\]/g,"\\$&");
     const pattern=wild.box.checked?query.replace(/\*+/g,".*").replaceAll("?","."):query.replace(/[?*]/g,"\\$&");
@@ -382,7 +372,7 @@ async function sqlBrowse(records,slot,compare,metadata={}){
       kind.dataset.kind=v.種類;
       const summary=el("summary","",kind,compare?r.入力:v.名前);
       summary.title=[labels[v.種類]||v.種類,v.名前,"変更日時  "+(v.変更日時||""),size(v).toLocaleString()+" B"].join("\n");
-      summary.oncontextmenu=e=>copyMenu(e,compare?r.入力:v.名前,true);
+      summary.oncontextmenu=e=>sqlCopyMenu(e,"フォルダ名をコピー",compare?r.入力:v.名前);
       node.open=true;node.append(summary);
       for(const [name,state] of Object.entries(statuses[i])){
         const a=r.基準.ファイル[name],b=r.比較対象?.ファイル[name];
@@ -446,7 +436,7 @@ async function sqlBrowse(records,slot,compare,metadata={}){
           excerpt.hidden=true;display.insertBefore(excerpt,body);
           await paint()
         },"ghost");
-        button.file=i+"/"+name;button.title=name+"  "+state;button.dataset.state=state;button.oncontextmenu=e=>copyMenu(e,name);buttons.push(button);node.append(button)
+        button.file=i+"/"+name;button.title=name+"  "+state;button.dataset.state=state;button.oncontextmenu=e=>sqlCopyMenu(e,"ファイル名をコピー",name);buttons.push(button);node.append(button)
       }
       if(node.childElementCount>1)tree.append(node)
     }
@@ -477,6 +467,20 @@ let sqlSlot=0;
 function serverColor(color,production){
   return color||(production?"#ff2438":"#25f565")
 }
+function sqlCopyMenu(e,label,text){
+  e.preventDefault();
+  hideHint();
+  const action=btn(row(icon("copy"),label),()=>{
+    popup.hidePopover();return call("clipboard",{text})
+  },"ghost");
+  const popup=el("div","sqlChecks sqlCopyMenu",action);
+  popup.popover="auto";
+  popup.ontoggle=()=>{if(!popup.matches(":popover-open"))popup.remove()};
+  (topDialog()||body).append(popup);popup.showPopover();
+  popup.style.left=Math.max(4,Math.min(e.clientX,innerWidth-popup.offsetWidth-4))+"px";
+  popup.style.top=Math.max(4,Math.min(e.clientY,innerHeight-popup.offsetHeight-4))+"px";
+  action.focus({preventScroll:true})
+}
 function serverOptions(node,servers,compact=false){
   const rich=CSS.supports("appearance","base-select");
   node.classList.add("sqlServer");
@@ -499,6 +503,11 @@ function serverOptions(node,servers,compact=false){
     if(s.prod)option.setAttribute("aria-label","本番 "+option.text);
     node.append(option)
   }
+  node.oncontextmenu=e=>{
+    const index=e.target.closest("option")?.index??node.selectedIndex;
+    const address=servers[index]?.address;
+    if(address)sqlCopyMenu(e,"サーバーアドレスをコピーする",address)
+  };
   node.onpointerdown=hideHint;
   node.onblur=hideHint
 }

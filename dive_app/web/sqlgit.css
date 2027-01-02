@@ -45,6 +45,8 @@ dialog.sqlBulk::backdrop{backdrop-filter:blur(5px);background:linear-gradient(12
 .sqlChoice{min-width:min(220px,100%);max-width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sqlChoice::after{content:"▾";float:right;margin-left:8px}
 .sqlChecks{position:fixed;inset:auto;margin:0;max-width:calc(100vw - 8px);max-height:min(320px,50vh);padding:4px;background:var(--paper);color:var(--text);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px #0002}
+.sqlCopyMenu button{width:100%;white-space:nowrap}
+.sqlCopyMenu .row{flex-wrap:nowrap}
 .sqlChecks label{display:flex;gap:9px;padding:6px 9px;border-radius:5px;transition:background-color .14s}
 .sqlChecks label:is(:hover,:has(:focus-visible)){background:var(--hover)}
 dialog.sqlRoles{width:min(420px,94vw)}
