@@ -18,7 +18,7 @@ function makeSidebar(){
   const bar=$("#sidebar"),header=bar.querySelector(".brand"),list=bar.querySelector("nav"),tools=$("#utilities");
   const rail=$("#resizeRail"),plate=el("i","track");
   let pinned,expanded,width=226,current=226,top=0,drag,resize,menu,autoClose,tipTimer,tooltip,selected;
-  let stopWidth=()=>{},stopSlide=()=>{},stopGear=()=>{};
+  let stopWidth=()=>{},stopSlide=()=>{};
   list.append(plate);
   function later(){
     clearTimeout(autoClose);
@@ -71,8 +71,13 @@ function makeSidebar(){
     selected=b
   }
   const gear=button("設定","gear",()=>{
-    stopGear();
-    stopGear=tween(1650,t=>gear.firstChild.style.transform="rotate("+(360*t*t*(3-2*t))+"deg)");
+    hideTip();
+    if(motion()){
+      const mark=gear.firstChild;
+      mark.getAnimations().forEach(a=>a.cancel());
+      mark.animate([{transform:"rotate(0deg)"},{transform:"rotate(360deg)"}],
+        {id:"gearTurn",duration:480,easing:"cubic-bezier(.25,.6,.35,1)"})
+    }
     return openSettings()
   });
   const mode=button("外観モード","sun",()=>persist({外観:body.classList.contains("dark")?"light":"dark"},true));
@@ -129,15 +134,24 @@ function makeSidebar(){
   bar.oncontextmenu=e=>{
     e.preventDefault();hideTip();closeMenu();clearTimeout(autoClose);
     menu=el("div","railMenu");
-    for(const [name,open,fixed] of [["展開（一時）",true,false],["展開（固定）",true,true],["折りたたむ",false,false]])
+    if(mode.contains(e.target)){
+      for(const [key,label] of Object.entries(init.themes)){
+        const b=btn(label,()=>{closeMenu();return persist({外観:key},true)},"ghost");
+        b.setAttribute("role","menuitemradio");b.setAttribute("aria-checked",prefs.外観===key);
+        if(prefs.外観===key)b.prepend(icon("check"));
+        menu.append(b)
+      }
+      menu.append(el("hr"),btn("外観設定を開く",()=>{closeMenu();return openSettings("appearance")},"ghost"))
+    }else for(const [name,open,fixed] of [["展開（一時）",true,false],["展開（固定）",true,true],["折りたたむ",false,false]])
       menu.append(btn(name,()=>{closeMenu();setMode(open,fixed)},"ghost"));
     body.append(menu);
-    menu.style.left=Math.min(e.clientX,innerWidth-menu.offsetWidth)+"px";
-    menu.style.top=Math.min(e.clientY,innerHeight-menu.offsetHeight)+"px";
+    menu.style.left=Math.max(8,Math.min(e.clientX,innerWidth-menu.offsetWidth-8))+"px";
+    menu.style.top=Math.max(8,Math.min(e.clientY,innerHeight-menu.offsetHeight-8))+"px";
     menu.setAttribute("role","menu");
-    for(const b of menu.children)b.setAttribute("role","menuitem");
+    const items=Array.from(menu.querySelectorAll("button"));
+    for(const b of items)if(!b.hasAttribute("role"))b.setAttribute("role","menuitem");
     menu.onkeydown=key=>{
-      const items=Array.from(menu.children),i=items.indexOf(document.activeElement);
+      const i=items.indexOf(document.activeElement);
       const n={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:items.length-1}[key.key];
       if(n!==undefined){key.preventDefault();items[(n+items.length)%items.length].focus()}
       else if(key.key==="Tab")closeMenu()

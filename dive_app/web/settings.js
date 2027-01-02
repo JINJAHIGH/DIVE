@@ -90,7 +90,7 @@ function hubColors(input,choices,changed){
   const show=()=>{
     label.textContent=input.value.toUpperCase();
     palette.style.setProperty("--sample",input.value);
-    for(const b of palette.querySelectorAll("button"))b.setAttribute("aria-pressed",b.value===input.value);
+    for(const b of palette.querySelectorAll(".colorChoice"))b.setAttribute("aria-pressed",b.value===input.value);
     palette.classList.toggle("custom",!Object.values(choices).includes(input.value))
   };
   input.type="color";input.setAttribute("aria-label","カスタム");
@@ -106,14 +106,14 @@ function hubColors(input,choices,changed){
 }
 
 function hubConnections(page,data,changed){
-  const list=select([]),editor=stack(),badge=el("span","serverColor");
+  const list=select([]),editor=stack();
   let index=0;
   list.setAttribute("aria-label","SQL接続先");
   const add=btn("新規追加",()=>{
     let n=1;
     while(data.servers.some(s=>s.接続名==="UserServer-"+n))n++;
     data.servers.push({接続名:"UserServer-"+n,表示名:"新しい接続 "+n,server:"",認証:"Windows",ユーザー:"",
-      色:"#234bff",production:false,trust_server_certificate:false});
+      色:"",production:false,trust_server_certificate:false});
     changed();render(data.servers.length-1);
     const name=editor.querySelector("input");name.focus();name.select()
   });
@@ -126,24 +126,24 @@ function hubConnections(page,data,changed){
   });
   function render(i){
     index=i;
-    list.replaceChildren(...data.servers.map(s=>{
-      const entry=new Option(s.表示名,s.接続名);entry.style.color=s.色;return entry
-    }));
-    list.selectedIndex=i;remove.disabled=data.servers.length===1;
     const server=data.servers[i];
-    badge.style.backgroundColor=server.色;
+    function updateList(){
+      serverOptions(list,data.servers.map(s=>({key:s.接続名,name:s.表示名,color:s.色,prod:s.production,address:s.server,auth:s.認証})),true);
+      list.selectedIndex=i
+    }
+    updateList();remove.disabled=data.servers.length===1;
     function line(key,label){
       const field=input(label,server[key]||"");field.className="";field.dataset.commit="true";
       field.oninput=()=>{
         changed();server[key]=field.value;
-        if(key==="表示名")list.options[i].text=field.value
+        if(key==="表示名"||key==="server")updateList()
       };
       editor.append(el("label","field",label,field));return field
     }
     editor.replaceChildren();
     line("表示名","表示名");line("server","アドレス");
     const prod=check("本番サーバー",server.production),trust=check("サーバー証明書を信頼する",server.trust_server_certificate);
-    prod.box.onchange=()=>{changed();server.production=prod.box.checked};
+    prod.box.onchange=()=>{changed();server.production=prod.box.checked;updateColor()};
     trust.box.onchange=()=>{changed();server.trust_server_certificate=trust.box.checked};
     const auth=select([]);
     auth.add(new Option("Windows 認証","Windows"));auth.add(new Option("SQL Server 認証","SQL"));auth.value=server.認証;
@@ -155,18 +155,22 @@ function hubConnections(page,data,changed){
     secret.placeholder=server.hasPassword?"保存済み（変更時のみ入力）":"";
     const syncAuth=()=>{user.disabled=secret.disabled=auth.value!=="SQL"};
     auth.onchange=()=>{
-      changed();server.認証=auth.value;syncAuth();
+      changed();server.認証=auth.value;syncAuth();updateList();
       if(auth.value==="SQL")server.ユーザー=user.value;
       else{server.password="";secret.value=""}
     };
     syncAuth();
-    const color=input("色",server.色);
-    const {palette}=hubColors(color,{赤:"#ff2438",オレンジ:"#ff8714",黄:"#ffe600",緑:"#25f565",シアン:"#00ebff",青:"#234bff",紫:"#973aff",ピンク:"#ff33bf"},
-      value=>{server.色=value;badge.style.backgroundColor=value;list.options[i].style.color=value;changed()});
+    const color=input("色",serverColor(server.色,server.production));
+    const {palette,show}=hubColors(color,{赤:"#ff2438",オレンジ:"#ff8714",黄:"#ffe600",緑:"#25f565",シアン:"#00ebff",青:"#234bff",紫:"#973aff",ピンク:"#ff33bf"},
+      value=>{server.色=value;updateList();changed()});
+    function updateColor(){
+      color.value=serverColor(server.色,server.production);show();updateList()
+    }
+    palette.append(btn("自動",()=>{server.色="";changed();updateColor()},"ghost"))
     editor.append(el("div","field row","色",palette),trust)
   }
   remove.classList.add("deleteServer");list.onchange=()=>render(list.selectedIndex);
-  page.replaceChildren(row(el("div","serverList",badge,list),add,remove),editor);
+  page.replaceChildren(row(el("div","serverList",list),add,remove),editor);
   render(0);
   for(const [label,key,hint] of [["db.スキーマ候補","schemas","DB.スキーマを1行に1件入力（空欄で既定値）"],["権限ロール候補","roles","権限ロール名を1行に1件入力"]]){
     const box=input(hint,(data[key]||[]).join("\n"),true);box.dataset.commit="true";
@@ -250,24 +254,36 @@ function settings(log=false,background=null){
   }
   for(const type of ["pointerdown","keydown","wheel","resize"])window.addEventListener(type,interrupt,{capture:true,signal:lifetime.signal});
   const highlight=navList.firstChild;
-  let drag;
-  function align(){
-    if(!drag)highlight.style.transform="translateY("+menu[selected].offsetTop+"px)"
+  let drag,top=0,stopSlide=()=>{};
+  function place(y){
+    top=y;
+    highlight.style.transform="translateY("+y+"px)";
+    for(const b of menu){
+      if(b.hidden){b.classList.remove("covered");continue}
+      const dy=y-b.offsetTop;
+      b.classList.toggle("covered",Math.abs(dy)<38);
+      b.lastChild.style.clipPath="inset("+Math.max(0,dy)+"px 0 "+Math.max(0,-dy)+"px 0)"
+    }
+  }
+  function align(instant=false){
+    if(drag)return;
+    stopSlide();
+    const start=top,end=menu[selected].offsetTop;
+    if(instant===true||start===end)place(end);
+    else stopSlide=tween(170,t=>place(start+(end-start)*t),t=>1-(1-t)**3)
   }
   function choose(i){
     if(selected===i)return;
     const initial=selected<0;
-    if(initial)highlight.style.transition="none";
-    else{
+    if(!initial){
       scrollPositions[selected]=sheet.scrollTop;
       menu[selected].removeAttribute("aria-current")
     }
     selected=i;menu[i].setAttribute("aria-current","page");
     heading.textContent=categories[i][0];
     sheet.replaceChildren(pages[i]);sheet.scrollTop=scrollPositions[i];
-    align();
-    if(initial){highlight.getBoundingClientRect();highlight.style.transition=""}
-    else if(motion()&&!dialog.getAnimations().some(a=>a.playState==="running"))pages[i].animate([{opacity:.72},{opacity:1}],{duration:135,easing:"ease-out"});
+    align(initial);
+    if(!initial&&motion()&&!dialog.getAnimations().some(a=>a.playState==="running"))pages[i].animate([{opacity:.72},{opacity:1}],{duration:135,easing:"ease-out"});
     menu[i].focus({preventScroll:true});
     reset.hidden=i>4;
     if(i===1)loadFonts().catch(report);
@@ -276,10 +292,13 @@ function settings(log=false,background=null){
     if(i===6)loadDate()
   }
   navList.onpointerdown=e=>{
-    const source=e.target.closest('button[aria-current="page"]');
+    const source=e.target.closest("button");
     if(!source||!e.isPrimary||e.button!==0)return;
-    drag={source,id:e.pointerId,y:e.clientY,top:source.offsetTop};
-    if(e.isTrusted)source.setPointerCapture(e.pointerId)
+    // 開く動きを途中で止めても、押したボタンでクリックを受け取る。
+    if(e.isTrusted)source.setPointerCapture(e.pointerId);
+    if(source===menu[selected]){
+      stopSlide();drag={source,id:e.pointerId,y:e.clientY,top}
+    }
   };
   navList.onpointermove=e=>{
     if(!drag||e.pointerId!==drag.id)return;
@@ -287,7 +306,7 @@ function settings(log=false,background=null){
     if(Math.abs(dy)<4&&!navList.classList.contains("sliding"))return;
     navList.classList.add("sliding");
     const y=Math.max(0,Math.min(navList.offsetHeight-highlight.offsetHeight,drag.top+dy));
-    highlight.style.transform="translateY("+y+"px)";
+    place(y);
     drag.target?.classList.remove("candidate");
     drag.target=document.elementFromPoint(e.clientX,e.clientY)?.closest(".hubNav button");
     drag.target?.classList.add("candidate")
@@ -608,7 +627,9 @@ function settings(log=false,background=null){
     if(i===2||i===5)navList.append(el("hr"));
     const mark=icon(key);mark.dataset.tab="true";draw(mark);
     const b=btn(mark,()=>choose(i),"ghost");
-    b.append(name);navList.append(b);menu[i]=b
+    const selectedInk=el("span","selectedInk",mark.cloneNode(true));
+    selectedInk.dataset.label=name;selectedInk.setAttribute("aria-hidden","true");
+    b.append(name,selectedInk);navList.append(b);menu[i]=b
   });
   menu[7].hidden=!prefs.開発モード;
   dialog.classList.toggle("developer",prefs.開発モード);
@@ -642,13 +663,18 @@ function settings(log=false,background=null){
   if(background){
     const image=el("img","settingsBackground");
     image.alt="";image.inert=true;image.src="data:image/png;base64,"+background;
+    const turn=document.getAnimations().find(a=>a.id==="gearTurn");
+    if(turn){
+      image.hidden=true;
+      turn.finished.then(()=>image.hidden=false,()=>image.hidden=false)
+    }
     dialog.before(image);
     const remove=()=>{image.remove();image.removeAttribute("src")};
     dialog.addEventListener("close",remove,{once:true});
     for(const type of ["resize","preferences"])window.addEventListener(type,remove,{once:true,signal:lifetime.signal})
   }
-  dialog.showModal();choose(log===true?5:0);
+  dialog.showModal();choose(log==="appearance"?1:log===true?5:0);
   const observer=new ResizeObserver(align);
   observer.observe(navList);
-  dialog.addEventListener("close",()=>observer.disconnect(),{once:true});
+  dialog.addEventListener("close",()=>{stopSlide();observer.disconnect()},{once:true});
 }

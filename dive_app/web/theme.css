@@ -22,10 +22,21 @@ button.ghost,.nav,.bar button{background:transparent;border-color:transparent}
 .track{position:absolute;top:0;left:0;background:var(--paper);border:1px solid #7788a029;box-shadow:var(--shadow);border-radius:var(--edge);transition:transform .32s var(--ease),width .26s var(--ease);pointer-events:none}
 h1 svg{color:var(--a)}
 svg{width:16px;height:16px;fill:currentColor;flex:none;vertical-align:middle}
-header{padding:12px 18px 4px 24px;min-height:60px;justify-content:space-between;cursor:default}
+header{padding:0 8px 0 24px;min-height:60px;justify-content:space-between;cursor:default}
 h1{font-size:24px;letter-spacing:.02em;margin:0;white-space:nowrap}
 h1 svg{width:26px;height:28px}
-#actions{gap:2px}
+#actions{gap:2px;align-self:flex-start;padding-top:4px}
+.windowEdge{position:fixed;z-index:500;width:8px;height:8px}
+.maximized .windowEdge{display:none}
+.windowEdge.w,.windowEdge.e{top:8px;height:calc(100% - 16px);width:5px}
+.windowEdge.n,.windowEdge.s{left:8px;width:calc(100% - 16px);height:5px}
+.windowEdge:is(.nw,.ne,.n){top:0}
+.windowEdge:is(.sw,.se,.s){bottom:0}
+.windowEdge:is(.w,.nw,.sw){left:0}
+.windowEdge:is(.e,.ne,.se){right:0}
+.railMenu hr{border:0;border-top:1px solid var(--line);margin:4px}
+.railMenu button[role=menuitemradio]{padding-left:34px;position:relative}
+.railMenu button[role=menuitemradio] svg{position:absolute;left:10px;color:var(--a)}
 #actions .close:hover{background:#d42f36;color:#fff}
 .bar{padding:3px;background:var(--side);border-radius:9px;gap:2px;position:relative;align-self:start;max-width:100%;flex-wrap:wrap}
 .bar .track{border-radius:7px}
@@ -135,7 +146,7 @@ input.switch[type=checkbox]:checked:after{transform:translateX(18px)}
 .rail>.row h2{font:600 15px "Segoe UI"}
 .hubNav{display:grid;gap:3px;position:relative;flex:none}
 .hubNav hr{border:none;border-top:1px solid var(--line);margin:7px 8px}
-.hubNav .track{height:38px;width:100%;border:0;border-radius:9px;background:#106ce5;box-shadow:0 2px 4px #075ac521;transition:transform .17s cubic-bezier(.2,.8,.2,1)}
+.hubNav .track{height:38px;width:100%;border:0;border-radius:9px;background:#106ce5;box-shadow:0 2px 4px #075ac521;transition:none}
 .dark .hubNav .track{background:#2367c5}
 .hubNav button{position:relative;justify-content:start;height:38px;padding:6px 10px;gap:10px;border:0;font-size:13.5px;font-weight:500;border-radius:9px;touch-action:none;transform:none;color:inherit}
 .hubNav button svg{color:var(--dim)}
@@ -144,9 +155,11 @@ input.switch[type=checkbox]:checked:after{transform:translateX(18px)}
 .hub .logFilters{flex-wrap:wrap;gap:9px;margin-bottom:12px}
 .hub .logFilters label{gap:4px}
 .hub .logText{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;overflow:auto;max-height:360px;font:var(--codeSize) var(--code);background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:10px;min-height:200px}
-.hubNav:not(.sliding) button[aria-current],.hubNav.sliding button.candidate{background:none;color:white;font-weight:700}
-.hubNav:not(.sliding) button[aria-current] svg,.hubNav.sliding button.candidate svg{color:inherit}
-.hubNav.sliding .track{transition:none;opacity:.85}
+.hubNav button.ghost{transition:none}
+.hubNav button.ghost.covered{background:transparent;color:inherit}
+.hubNav .selectedInk{position:absolute;inset:0;display:flex;align-items:center;gap:inherit;padding:inherit;color:white;pointer-events:none;clip-path:inset(100% 0 0)}
+.hubNav .selectedInk::after{content:attr(data-label)}
+.hubNav button .selectedInk svg{color:inherit}
 .hubNav.sliding button{cursor:grabbing;background:none}
 .hubBody>.row:first-child button{border-radius:50%;width:31px;padding:0;background:var(--side);color:var(--dim)}
 .hubBody>.row:first-child button:hover{background:var(--line)}

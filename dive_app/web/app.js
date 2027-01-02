@@ -866,7 +866,7 @@ function comparePage(){
   const src=pathCard("比較するファイル・フォルダ",true,"比較する対象を1行に1件ずつ入力、またはドロップ");
   src.box.rows=5;
   const partial=check("ファイル名の部分一致を許可",true);
-  partial.title="同じ階層で完全一致する名前を優先し、一部が一致するファイルも候補にします。";
+  const partialHelp="同じ階層で完全一致を優先します。拡張子が同じで、短いほうの名前が4文字以上かつ長いほうに含まれる場合も候補にします。Officeファイルの末尾の _bk は4文字未満でも許可します。";
   async function match(data){
     const matches={};
     while(data.match){
@@ -1154,7 +1154,7 @@ function comparePage(){
     })
   }
   officeKey([src.box],()=>start());officeKey([load.box],()=>start(true));
-  const controls=row(mode,sheets,ignore,partial,space(),btn("クリア",()=>{src.box.value="";partial.box.checked=true;restored.reset()}),backTo,primary("比較を実行",()=>start()));
+  const controls=row(withHelp(mode,"自動ではOfficeファイルからVBAや設定を抽出し、その他のファイルも比較します。\nOfficeファイルでは対応形式だけを比較します。\n通常ファイルではOfficeファイルをバイナリとして扱います。"),sheets,ignore,withHelp(partial,partialHelp),space(),btn("クリア",()=>{src.box.value="";partial.box.checked=true;restored.reset()}),backTo,primary("比較を実行",()=>start()));
   controls.classList.add("officeActions");src.append(restored,controls);
   load.append(end(primary("読み込む",()=>start(true))));files.append(src,load,fileOut);switchView(false);
   const before=input("変更前のテキストを入力または貼り付け","",true),after=input("変更後のテキストを入力または貼り付け","",true);
@@ -1257,7 +1257,7 @@ function searchPage(){
   keyword.onkeydown=e=>{if(e.key==="Enter"&&!e.ctrlKey&&!e.isComposing)go()};
   officeKey([keyword,src.box,dirs,exclude,folder],go);
   src.prepend(row("入力方式",mode));src.append(conditions,row(keyword,kind),restored);
-  setup.append(src,card(title("出力設定"),row(folder,btn("参照…",async()=>folder.value=await call("pick",{mode:"folder"})||folder.value)),row(splitByType,log,space(),primary("検索を実行",go))));
+  setup.append(src,card(title("出力設定"),row(folder,btn("参照…",async()=>folder.value=await call("pick",{mode:"folder"})||folder.value)),row(...officeOutputOptions(splitByType,log),space(),primary("検索を実行",go))));
   historyPanel("search",hist,(o,execute)=>{
     src.box.value=o.paths;keyword.value=o.keyword||"";kind.value=o.kind||"すべて";folder.value=o.output||prefs.保存先;
     mode.selectedIndex=o.folder?0:1;mode.onchange();pattern=o.startup?null:o.name;restored.hidden=!!o.startup;
@@ -1280,10 +1280,17 @@ async function boot(){
   init=await call("init");prefs=init.settings;
   $(".cancel").onclick=e=>{e.target.disabled=true;post("cancel");status("中止を要求しました…")};
   sidebar=makeSidebar();
+  // WM_NCHITTEST と同じ順で、WebView の内側にリサイズ領域を置く。
+  ["w","e","n","nw","ne","s","sw","se"].forEach((dir,i)=>{
+    const edge=el("div","windowEdge "+dir);
+    edge.style.cursor=dir+"-resize";
+    edge.onmousedown=e=>{if(!e.button){e.preventDefault();post("resize",{edge:10+i})}};
+    body.append(edge)
+  });
   const bar=$("#actions"),bell=ib("bell","通知履歴",notices.toggle),max=ib("window-maximize","最大化",()=>post("max"));
   max.classList.add("maximize");bell.classList.add("bell");
   bar.append(ib("chevron-left","戻る",()=>route.go(true)),ib("chevron-right","進む",()=>route.go(false)),bell,
-    ib("minus","最小化",()=>post("min")),max,ib("xmark","閉じて通知領域に格納",requestHide));
+    ib("minus","最小化",()=>post("min")),max,ib("xmark","閉じる",requestHide));
   bar.lastChild.classList.add("close");
   for(const node of [$("header"),$("#sidebar .brand")]){
     node.onmousedown=e=>{if(!e.button&&!e.target.closest("button"))post(e.detail===2?"max":"drag")};

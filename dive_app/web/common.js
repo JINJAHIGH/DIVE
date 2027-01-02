@@ -16,6 +16,7 @@ function windowChanged(state){
   if(hostHidden){revealing?.skipTransition();notices.close();hideHint()}
   else{
     const max=$("#actions .maximize"),large=state==="Maximized";
+    body.classList.toggle("maximized",large);
     if(max&&max.dataset.state!==state){
       max.dataset.state=state;max.title=large?"元に戻す":"最大化";max.setAttribute("aria-label",max.title);
       max.replaceChildren(icon(large?"window-restore":"window-maximize"))
@@ -178,11 +179,11 @@ async function restoreSettings(){
 let openingSettings=false;
 async function openSettings(log=false){
   if(openingSettings)return;
-  if(topDialog()?.openLog&&log)return topDialog().openLog();
-  if(active||topDialog()){if(log)await openLogWindow();return}
+  if(topDialog()?.openLog&&log===true)return topDialog().openLog();
+  if(active||topDialog()){if(log===true)await openLogWindow();return}
   openingSettings=true;
   try{
-    if(!log&&!await restoreSettings())return;
+    if(log!==true&&!await restoreSettings())return;
     if(active||topDialog())return;
     const background=await call("settingsBackground").catch(()=>null);
     if(!active&&!topDialog()&&!hostHidden)settings(log,background)
@@ -363,21 +364,28 @@ function copied(source){
 }
 let hintBox,hintSource;
 function helpTip(text){
-  const b=ib("circle-question",text,()=>showHint(b));b.classList.add("helpTip");return b
+  const b=ib("circle-question",text,()=>showHint(b));b.classList.add("helpTip");b.removeAttribute("title");b.dataset.hint=text;return b
+}
+function withHelp(control,text){
+  return el("div","withHelp",control,helpTip(text))
 }
 function hideHint(){hintBox?.remove();hintBox=hintSource=null}
 function showHint(source,event){
   if(hintSource===source)return;
   hideHint();
-  if(!source?.title||source.closest("#sidebar nav"))return;
-  hintSource=source;hintBox=el("div","hintBox",source.title);
+  const text=source?.dataset.hint||source?.title;
+  if(!text||source.closest("#sidebar nav"))return;
+  hintSource=source;hintBox=el("div","hintBox",text);
   (topDialog()||body).append(hintBox);
+  if(source.matches("option")&&hintBox.showPopover){
+    hintBox.popover="manual";hintBox.showPopover()
+  }
   const r=source.getBoundingClientRect(),h=hintBox.offsetHeight;
   hintBox.style.left=Math.max(4,Math.min(event?.clientX??r.left,innerWidth-hintBox.offsetWidth-6))+"px";
   const y=event?.clientY??r.bottom;
   hintBox.style.top=(y+h+21>innerHeight?Math.max(4,(event?.clientY??r.top)-h-5):y+(event?16:5))+"px"
 }
-document.addEventListener("pointerover",e=>showHint(e.target.closest("[title]"),e));
+document.addEventListener("pointerover",e=>showHint(e.target.closest("[data-hint],[title]"),e));
 document.addEventListener("pointerout",e=>{if(!hintSource?.contains(e.relatedTarget))hideHint()});
 document.addEventListener("focusout",hideHint);
 document.addEventListener("focusin",e=>{if(e.target.matches(".helpTip:focus-visible"))showHint(e.target)});

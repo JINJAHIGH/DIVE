@@ -58,7 +58,6 @@ internal sealed class HostWindow : FlatWindow
         menu.Items.Add("再起動", null, delegate { OpenFromTray("restart"); }).Tag = "restart";
         menu.Items.Add("終了", null, delegate { RequestExit(); }).Tag = "power-off";
         trayMenu = new TrayMenu(menu);
-        Padding = new Padding(5);
         view.Dock = DockStyle.Fill;
         view.DefaultBackgroundColor = background;
         view.AllowExternalDrop = true;
@@ -444,6 +443,14 @@ internal sealed class HostWindow : FlatWindow
                 case "replay":
                     Target(data);
                     if (splash == null) Animate(true);
+                    return;
+                case "resize":
+                    int edge = Convert.ToInt32(data["edge"]);
+                    if (WindowState == FormWindowState.Normal && edge >= 10 && edge <= 17 && Control.MouseButtons == MouseButtons.Left)
+                    {
+                        ReleaseCapture();
+                        PostMessage(Handle, 0xa1, new IntPtr(edge), new IntPtr(GetMessagePos()));
+                    }
                     return;
                 case "drag":
                     ReleaseCapture();

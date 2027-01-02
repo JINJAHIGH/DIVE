@@ -214,6 +214,10 @@ document.addEventListener("click",async e=>{
   const path=await call("pathLocation",{text,position});
   if(path)await call("folder",{path})
 });
+function officeOutputOptions(group,log){
+  return [withHelp(group,"「VBAまとめ」に標準モジュール、クラスモジュール、ドキュメントモジュール、フォームの種類別にコードを保存します。"),
+    withHelp(log,"抽出結果の「ログ」に「実行ログ.txt」を保存します。")]
+}
 function outputButton(label,show,main=false){
   const b=btn(label,()=>show(),main?"primary":"");
   b.ondragover=e=>{e.preventDefault();b.classList.add("drop")};
@@ -236,8 +240,7 @@ function officeExport(label,save,{html=false,office=false,folder="",name="",asFi
   const open=check(html?"出力完了後にファイルを開く":"出力完了後にフォルダを開く",(html||full)&&prefs[key]);
   const also=check("出力完了後に出力先フォルダを開く",true);
   const filtered=check("絞り込みを適用する");filtered.box.disabled=!filterActive;
-  group.title="取得したコードを「VBAまとめ」に種類ごとに保存します。";
-  log.title="ログに実行ログ.txtを保存します。";
+
   let dialog;
   async function perform(){
     let output=dir.value.trim().replace(/^"|"$/g,""),destination;
@@ -270,7 +273,7 @@ function officeExport(label,save,{html=false,office=false,folder="",name="",asFi
   const choose=btn("参照…",async()=>{dir.value=await call("pick",{mode:"folder"})||dir.value;dir.oninput()});
   dialog=modal(label,stack(!asFile&&row(dir,choose),
     name&&muted((html?"ファイル名の例　":"フォルダ名の例　")+name),
-    !html&&office&&row(group,log),asFile&&visible!==null&&stack(filtered,muted("ファイル一覧に表示されている "+visible+" 件の差分のみを出力します。")),
+    !html&&office&&row(...officeOutputOptions(group,log)),asFile&&visible!==null&&stack(filtered,muted("ファイル一覧に表示されている "+visible+" 件の差分のみを出力します。")),
     open,asFile&&also),[btn("キャンセル",()=>dialog.close()),submit]);
   return dialog
 }
