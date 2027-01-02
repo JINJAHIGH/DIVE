@@ -2,7 +2,7 @@ function showExtractedFiles(root, data, app) {
   const {add,grid,button,search,copy,string,preview} = ReportUI;
   const pages=['概要','VBAソース','参照設定','条件付きコンパイル','Excelシート','フォーム','抽出データ'];
   const tabs=['値','数式','結合','入力規則','条件付き書式','保護','名前定義'];
-  let source=0,project=0,page=app?.page||0,sheet=0,tab=app?.tab||0,files,info,projects,index,host,nav;
+  let source=0,project=0,page=app?.page||0,sheet=0,tab=app?.tab||0,files,info,projects,index,host,nav,sheetBar;
   const normalize=p=>String(p||'').replaceAll('\\','/').replace(/^\.?\//,'');
   const read=p=>files[normalize(p)]??'';
   const json=(name,prefix='')=>{
@@ -22,9 +22,10 @@ function showExtractedFiles(root, data, app) {
     el.onchange=()=>change(el.selectedIndex);
   }
   function buttons(parent,names,active,action){
-    if(app&&parent===nav){
-      if(!parent.children.length)names.forEach((name,i)=>button(parent,name,()=>action(i)));
-      app.select(parent,active);
+    if(app){
+      const bar=parent.firstElementChild||app.tabBar(names,action,parent===nav);
+      if(!bar.parentNode)parent.append(bar);
+      bar.select(active);
       return;
     }
     parent.replaceChildren();
@@ -44,7 +45,7 @@ function showExtractedFiles(root, data, app) {
       button(top,'↓',()=>{source=(source+1)%data.length;project=sheet=0;init()}).title='次のファイルへ';
     }
     }
-    const bar=add(root,'div',null,'rv-bar');
+    const bar=app?.project||add(root,'div',null,'rv-bar');
     choose(bar,'プロジェクト',projects.map(p=>json('プロジェクト情報',p.保存先接頭辞).名前||p.識別子),project,i=>{project=i;render()});
     if(!app){
     const find=search(bar,'抽出データを横断検索',()=>{});
@@ -66,7 +67,7 @@ function showExtractedFiles(root, data, app) {
     button(bar,'検索',runSearch);
     }
     const layout=add(root,'div',null,'rv-layout');
-    nav=add(layout,'aside',null,'rv-tabs');
+    nav=add(layout,'aside',null,app?'extractNav':'rv-tabs');
     host=add(layout,'div');
     if(app)app.reveal=path=>{
       const p=projects[project]||{},modules=json('モジュール一覧',p.保存先接頭辞).モジュール一覧||[];
@@ -78,7 +79,12 @@ function showExtractedFiles(root, data, app) {
   function render(path,query){
     if(app){app.current=null;app.page=page;app.tab=tab}
     buttons(nav,pages,page,i=>{page=i;render()});
-    host.replaceChildren();
+    if(app&&page===4&&sheetBar?.parentNode===host){
+      while(sheetBar.nextSibling)sheetBar.nextSibling.remove();
+    }else{
+      host.replaceChildren();
+      sheetBar=null;
+    }
     const p=projects[project]||{}, get=name=>json(name,p.保存先接頭辞);
     const meta=get('プロジェクト情報'), protection=get('保護情報'), names=json('名前定義一覧');
     const modules=get('モジュール一覧').モジュール一覧||[], defs=names.名前定義一覧||[];
@@ -125,7 +131,8 @@ function showExtractedFiles(root, data, app) {
         break;
       }
       case 4:{
-        buttons(add(host,'div',null,'rv-tabs'),tabs,tab,i=>{tab=i;render()});
+        sheetBar??=add(host,'div',null,app?'sheetTabs':'rv-tabs');
+        buttons(sheetBar,tabs,tab,i=>{tab=i;render()});
         const kind=tabs[tab];
         if(kind==='名前定義'){
           list(['名前','適用範囲','シート','参照範囲'],defs,x=>[x.名前,x.適用範囲,x.適用先シート名,x.参照先の保存式]);break;

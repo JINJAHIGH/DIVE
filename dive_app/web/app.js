@@ -237,7 +237,7 @@ function track(group,b){
   if(group.tagName!=="NAV"){t.style.width=b.offsetWidth+"px";t.style.height=b.offsetHeight+"px"}
   for(const n of group.querySelectorAll("button")){n.classList.toggle("active",n===b);n.setAttribute("aria-pressed",n===b)}
 }
-function draggableTabTrack(bar,root){
+function draggableTabTrack(bar){
   const plate=bar.firstChild;
   let drag;
   function move(e){
@@ -245,12 +245,12 @@ function draggableTabTrack(bar,root){
     if(!drag.moving&&Math.abs(e.clientX-drag.x)+Math.abs(e.clientY-drag.y)<10)return;
     drag.moving=true;
     bar.classList.add("dragging");
-    const rect=bar.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
+    const rect=bar.getBoundingClientRect(),x=e.clientX-rect.left+bar.scrollLeft,y=e.clientY-rect.top+bar.scrollTop;
     const hit=document.elementFromPoint(e.clientX,e.clientY)?.closest("button:enabled");
     drag.target=hit?.parentNode===bar?hit:null;
     const clamp=(v,max)=>Math.max(drag.inset,Math.min(max-drag.inset,v));
     const left=clamp(x-drag.dx,bar.clientWidth-plate.offsetWidth);
-    const top=clamp(y-drag.dy,bar.clientHeight-plate.offsetHeight);
+    const top=clamp(y-drag.dy,bar.scrollHeight-plate.offsetHeight);
     plate.style.transform="translate("+left+"px,"+top+"px)";
   }
   function finish(commit){
@@ -263,9 +263,9 @@ function draggableTabTrack(bar,root){
     bar.classList.remove("dragging");
     const dest=moving?target:pressed;
     if(commit&&dest?.offsetWidth&&!dest.disabled&&dest.parentNode===bar){
-      root.show(Array.prototype.indexOf.call(bar.children,dest)-1);
+      bar.show(Array.prototype.indexOf.call(bar.children,dest)-1);
       dest.focus({preventScroll:true})
-    }else track(bar,bar.children[root.index+1])
+    }else bar.select(bar.index)
   }
   function cancel(){finish(false)}
   function escape(e){
@@ -285,21 +285,32 @@ function draggableTabTrack(bar,root){
   bar.onpointerup=e=>{if(drag?.id===e.pointerId){move(e);finish(true)}};
   bar.onlostpointercapture=bar.onpointercancel=cancel;
 }
+// 選択肢は文字列または {label, icon}。縦横どちらも同じ選択板を使う。
+function tabBar(labels,change,vertical=false){
+  const bar=el("div",vertical?"bar vertical":"bar",el("i","track"));
+  labels.forEach((item,i)=>{
+    const b=btn(item.label??item,()=>change(i));
+    if(item.icon)b.prepend(icon(item.icon));
+    bar.append(b)
+  });
+  bar.select=i=>{bar.index=i;track(bar,bar.children[i+1])};
+  bar.show=change;
+  draggableTabTrack(bar);
+  new ResizeObserver(()=>bar.select(bar.index)).observe(bar);
+  return bar
+}
 function tabs(...labels){
-  const bar=el("div","bar",el("i","track")),nodes=labels.map(()=>el("div","tabpanel")),root=el("div","tabs",bar,...nodes);
+  const bar=tabBar(labels,i=>root.show(i)),nodes=labels.map(()=>el("div","tabpanel")),root=el("div","tabs",bar,...nodes);
   root.show=i=>{
     const previous=root.index,b=bar.children[i+1];
     if(!b||b.disabled||b.hidden)return;
-    nodes.forEach((n,j)=>n.hidden=i!==j);track(bar,b);root.index=i;
+    nodes.forEach((n,j)=>n.hidden=i!==j);bar.select(i);root.index=i;
     if(previous!==undefined&&previous!==i&&root.offsetHeight&&root.offsetHeight<=260){
       animate(nodes[i],[{opacity:.65,translate:(i>previous?9:-9)+"px 0"},{opacity:1,translate:"none"}],200)
     }
     if(root.isConnected&&pages[page]?.contains(root)&&!root.closest("[hidden]"))route.remember();
     nodes[i].onshow?.();
   };
-  labels.forEach((label,i)=>bar.append(btn(label,()=>root.show(i))));
-  draggableTabTrack(bar,root);
-  new ResizeObserver(()=>track(bar,bar.children[root.index+1])).observe(bar);
   root.panels=nodes;root.show(0);return root;
 }
 function modal(label,content,actions=[]){
@@ -313,8 +324,19 @@ function pathCard(label,multi=false,hint="ファイルまたはフォルダを�
   const addPaths=officePathInput(box,multi,hint.includes("HTML")?"html":"path"),add=value=>value&&addPaths(officePaths(value),true);
   const pick=async mode=>add(await call("pick",{mode}));
   const root=card(row(title(label),space(),btn("ファイルを追加…",()=>pick(multi?"files":"file")),folders&&btn("フォルダを追加…",()=>pick("folder"))),box);
-  root.box=box;root.ondragover=e=>{e.preventDefault();box.classList.add("drop")};root.ondragleave=()=>box.classList.remove("drop");
-  root.ondrop=async e=>{box.classList.remove("drop");await addPaths(await officeDropPaths(e),true)};
+  root.box=box;
+  let leave;
+  root.ondragenter=root.ondragover=e=>{
+    e.preventDefault();clearTimeout(leave);
+    if(!box.classList.contains("drop"))box.classList.add("drop")
+  };
+  root.ondragleave=e=>{
+    clearTimeout(leave);
+    if(!root.contains(e.relatedTarget))leave=setTimeout(()=>box.classList.remove("drop"),60)
+  };
+  root.ondrop=async e=>{
+    clearTimeout(leave);box.classList.remove("drop");await addPaths(await officeDropPaths(e),true)
+  };
   return root
 }
 function columns(headers,rows,format=r=>r){
@@ -655,13 +677,22 @@ function saveDialog(label,save,full=true){
 }
 function historyPanel(key,panel,restore){
   replay[key]=restore;histories[key]=panel;
-  const detail=check(key==="sql"?"オブジェクト名を複数行で表示":"フルパスを複数行で表示",true);
+  const detail=check(key==="sql"?"オブジェクト名を複数行で表示":"フルパスを複数行で表示",key!=="extract");
   const widths=[154,110,0,85,90];
   let current=0;
   panel.onshow=async()=>{
     const rows=await call("history",{page:key});
     current=Math.max(0,Math.min(current,rows.length-1));
-    const action=execute=>restore(rows[current].options,execute);
+    const action=async execute=>{
+      const o=rows[current].options;
+      if(execute&&key==="extract"){
+        const conditions=["選択した条件で抽出処理を再度実行します。よろしいですか？","",
+          "対象",o.paths,"","シートを含む："+(o.sheets?"はい":"いいえ"),
+          "サブフォルダを含む："+(o.recursive?"はい":"いいえ")];
+        if(!await confirmAction("再実行",conditions.join("\n")))return
+      }
+      return restore(o,execute)
+    };
     const table=columns(["実行日時","モード","対象",key==="sql"?"件数":"ファイル数","結果"],rows.map(r=>{
       const o=r.options,paths=o.paths.split("\n").filter(Boolean);
       const full=[o.connection&&"接続先："+o.connection,o.keyword&&"検索語："+o.keyword,...paths,o.output&&"出力先："+o.output].filter(Boolean).join("\n");
@@ -696,9 +727,10 @@ function historyPanel(key,panel,restore){
       if(["ArrowUp","ArrowDown"].includes(e.key)&&rows.length){e.preventDefault();selectRow(Math.max(0,Math.min(rows.length-1,current+(e.key==="ArrowUp"?-1:1))));table.reveal(current)}
     };
     selectRow(current);
-    const reset=btn("履歴を消去",async()=>{
+    const reset=btn(key==="extract"?"履歴を削除":"履歴を消去",async()=>{
       if(await confirmAction("消去","この画面の履歴を消去しますか？")){await call("history",{page:key,record:[]});panel.onshow()}
     });
+    if(key==="extract")reset.classList.add("deleteHistory");
     reset.disabled=!rows.length;
     const note=(prefs.履歴を保存?"":"履歴の保存はオフです。")+"過去"+prefs.履歴日数+"日間・最新"+prefs.履歴件数+"件まで。";
     panel.replaceChildren(card(row(muted(note),space(),reset),detail,
@@ -758,20 +790,6 @@ function extractPage(){
       };
       box.append(bar)
     }
-    function selectCategory(nav,index){
-      let track=nav.querySelector(".extractTrack");
-      if(!track){track=el("i","extractTrack");nav.append(track)}
-      const buttons=[...nav.querySelectorAll("button")],target=buttons[index];
-      buttons.forEach((b,j)=>{b.classList.toggle("active",j===index);b.setAttribute("aria-pressed",j===index)});
-      const place=()=>{
-        track.style.width=target.offsetWidth+"px";track.style.height=target.offsetHeight+"px";
-        track.style.transform="translate("+target.offsetLeft+"px,"+target.offsetTop+"px)"
-      };
-      if(!track.style.width){
-        track.style.transition="none";place();track.getBoundingClientRect();track.style.transition="";
-        new ResizeObserver(()=>{if(nav.isConnected)selectCategory(nav,buttons.findIndex(b=>b.classList.contains("active")))}).observe(nav)
-      }else place()
-    }
     file.onchange=async(event)=>{
       const item=file.selectedIndex,token=++latest;
       if(event!=="search")find.reset();
@@ -780,7 +798,7 @@ function extractPage(){
       const view=el("div","rv officePreview extractViewer"),paths=data.files[item].paths.map(p=>p.replaceAll("\\","/"));
       const visible=Object.create(null);
       let ticket=0;
-      const app=current={paths,item,split:grip,page:current?.page||0,tab:current?.tab||0,select:selectCategory,
+      const app=current={paths,item,split:grip,page:current?.page||0,tab:current?.tab||0,tabBar,project:el("div","row extractProject"),
         sheets:()=>call("contents",{item,scope:"sheets"}),
         async preview(detail,path){
           const id=++ticket,index=paths.indexOf(path),hit=app.hit;
@@ -813,6 +831,7 @@ function extractPage(){
         }};
       area.replaceChildren(view);
       showExtractedFiles(view,[{name:data.files[item].name,files}],app);
+      find.project.replaceChildren(app.project);
       officePreview(view,visible,languages);
       enter(view)
     };
@@ -1272,6 +1291,8 @@ function searchPage(){
 window.addEventListener("keydown",e=>{
   if(!(e.ctrlKey&&e.key.toLowerCase()==="f"))return;
   const scope=topDialog()||pages[page];if(!scope)return;
+  const find=scope.querySelector(".extractFind");
+  if(find&&!find.closest("[hidden]")){e.preventDefault();find.openSearch();return}
   const sql=[...scope.querySelectorAll(".sqlBrowser")].find(x=>!x.closest("[hidden]"));
   if(sql){e.preventDefault();sql.openSearch();return}
   const target=[...scope.querySelectorAll('input[placeholder*="検索"],input[placeholder="絞り込み"]')]

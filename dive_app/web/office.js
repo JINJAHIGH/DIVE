@@ -302,6 +302,31 @@ function chooseFolders(direct,nested){
     dlg.addEventListener("close",()=>resolve(dlg.returnValue?dlg.returnValue==="all":null))
   })
 }
+function extractFind(hint,query,controls,detail,hits){
+  const project=el("div","projectSlot"),extra=el("div","findOptions",detail,hits);
+  const trigger=ib("magnifying-glass",hint+" (Ctrl+F)",()=>box.openSearch());
+  const glass=el("div","findGlass",trigger,controls);
+  const box=el("div","extractFind",row(project,glass),extra);
+  box.project=project;
+  function expand(open){
+    box.classList.toggle("expanded",open);
+    trigger.setAttribute("aria-expanded",open);
+    controls.inert=extra.hidden=!open
+  }
+  expand(false);
+  box.openSearch=()=>{expand(true);query.focus({preventScroll:true});query.select()};
+  box.dismiss=()=>{if(!query.value.trim())expand(false)};
+  box.onkeydown=e=>{
+    if(e.key==="Escape"&&!e.isComposing){
+      e.preventDefault();expand(false);trigger.focus()
+    }
+  };
+  return box
+}
+document.addEventListener("click",e=>{
+  const box=document.querySelector(".extractFind.expanded");
+  if(box&&!box.contains(e.target.closest(".findGlass,.findOptions")))box.dismiss()
+},true);
 function officeFind(hint,compare,search,jump){
   const query=input(hint),wildcard=check("ワイルドカード（*、?）",true),word=check("単語単位"),exact=check("大文字と小文字を区別");
   const scope=select(["現在のファイル","全ファイル"],"全ファイル"),side=select(["すべて","変更前","変更後"]);
@@ -325,7 +350,9 @@ function officeFind(hint,compare,search,jump){
     if(found.length)return move(current<0?(direction===1?0:-1):current+direction);
     counter.textContent="一致なし"
   }
-  const box=el("details","officeFind",el("summary","",hint),row(query,scope,counter,btn("前を検索",()=>seek(-1)),btn("検索",()=>seek(1))),detail,hits);
+  const controls=row(query,scope,counter,btn("前を検索",()=>seek(-1)),btn("検索",()=>seek(1)));
+  const box=compare?el("details","officeFind",el("summary","",hint),controls,detail,hits)
+    :extractFind(hint,query,controls,detail,hits);
   box.reset=reset;box.addEventListener("input",reset);
   query.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();seek(e.shiftKey?-1:1).catch(fail)}};
   return box
@@ -506,7 +533,7 @@ function officePreview(view,files,remembered=new Map()){
     top.classList.add("backTop");top.hidden=true;code.append(top);
     pre.addEventListener("scroll",()=>top.hidden=pre.scrollTop<pre.clientHeight/2);
     const language=languageSelect(["自動",...init.languages]),field=bar.querySelector("input");
-    const current=view.querySelector(".rv-tabs button.active")?.textContent;
+    const current=view.querySelector(".bar button.active")?.textContent;
     const name=Object.keys(files).find(key=>files[key]&&pre.textContent.includes(files[key].slice(0,60)))||current||"";
     language.value=remembered.get(name)||"自動";
     const lines=[...pre.querySelectorAll(".ln")].map(label=>{

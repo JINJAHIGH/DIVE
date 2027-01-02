@@ -1,6 +1,6 @@
 *{box-sizing:border-box}
 :root{--a:#0065ce;--paper:#fff;--base:#f7f7fa;--side:#eeeef3;--line:#dadbe3;--text:#202128;--dim:#5e6270;--hover:color-mix(in srgb,var(--a) 9%,var(--paper));--edge:12px;--ease:cubic-bezier(.18,.78,.18,1);--code:Consolas,monospace;--size:13.5px;--shadow:0 1px 3px #15224226,0 2px 5px #1522420e}
-body{margin:0;background:var(--base);color:var(--text);font:var(--size)/1.5 "BIZ UDPゴシック","Yu Gothic UI","Meiryo UI",sans-serif;display:grid;grid-template-columns:auto 1fr;grid-template-rows:minmax(0,1fr) 26px;height:100vh;overflow:hidden;user-select:none}
+body{margin:0;background:var(--base);color:var(--text);--ui-font:var(--size)/1.5 "BIZ UDPゴシック","Yu Gothic UI","Meiryo UI",sans-serif;font:var(--ui-font);display:grid;grid-template-columns:auto 1fr;grid-template-rows:minmax(0,1fr) 26px;height:100vh;overflow:hidden;user-select:none}
 [hidden]{display:none!important}
 body.dark{color-scheme:dark;--base:#202124;--side:#28292c;--paper:#303136;--text:#f1f1f5;--dim:#b1b3be;--line:#45464d}
 body.xp{--base:#ece9d8;--side:#d6e5fc;--paper:#fff;--text:#142342;--dim:#415775;--line:#7f9db9;--edge:6px}
@@ -38,12 +38,14 @@ h1 svg{width:26px;height:28px}
 .railMenu button[role=menuitemradio]{padding-left:34px;position:relative}
 .railMenu button[role=menuitemradio] svg{position:absolute;left:10px;color:var(--a)}
 #actions .close:hover{background:#d42f36;color:#fff}
-.bar{padding:3px;background:var(--side);border-radius:9px;gap:2px;position:relative;align-self:start;max-width:100%;flex-wrap:wrap}
+.bar.vertical{flex-flow:column nowrap;align-items:stretch;width:100%}
+.bar.vertical button{justify-content:flex-start;min-height:33px}
+.bar{font:var(--ui-font);padding:3px;background:var(--side);border-radius:9px;gap:2px;position:relative;align-self:start;max-width:100%;flex-wrap:wrap}
 .bar .track{border-radius:7px}
-.bar button{min-height:25px;padding:2px 13px;color:var(--dim);font-size:.94em;position:relative}
+.bar button{font-weight:600;line-height:1.5;border-radius:8px;min-height:25px;padding:2px 13px;color:var(--dim);font-size:.94em;position:relative}
 .bar button:enabled:not(.active):hover{background:color-mix(in srgb,var(--text) 5%,transparent)}
 .bar button:enabled:not(.active):active{background:color-mix(in srgb,var(--text) 10%,transparent)}
-.bar button.active{color:var(--text);background:transparent;transition:none;touch-action:none;cursor:grab}
+.bar button.active:enabled{color:var(--text);background:transparent;transition:none;touch-action:none;cursor:grab}
 .bar.dragging .track{transition:none}
 .bar.dragging,.bar.dragging button{cursor:grabbing}
 .bar.dragging button:enabled:not(.active):is(:hover,:active){background:transparent}
@@ -190,11 +192,9 @@ input.switch[type=checkbox]:checked:after{transform:translateX(18px)}
 
 .rv{--rv-accent:var(--a);user-select:text}
 .rv aside{width:auto;padding:6px;border:none}
-.rv .rv-tabs button{justify-content:start;font-size:13px}
 .rv .rv-layout{grid-template-columns:158px minmax(0,1fr);gap:14px}
 .rv .rv-layout>div{animation:enter .23s var(--ease)}
 .rv .rv-layout aside{max-height:50vh;overflow:auto}
-.rv .rv-tabs button.active{animation:enter .18s var(--ease)}
 .rv .rv-bar{flex-wrap:wrap}
 .rv .rv-bar input{max-width:100%}
 @media(max-width:900px){.rv .rv-layout{display:block}.rv .rv-layout aside{position:static;display:flex}}
