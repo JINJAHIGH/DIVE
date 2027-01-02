@@ -54,8 +54,8 @@ function fail(e){toast(e.message||String(e),true)}
 window.addEventListener("unhandledrejection",e=>fail(e.reason));
 window.addEventListener("error",e=>fail(e.error||e.message));
 function post(op,data={}){bridge.postMessage({op,id:0,...data})}
-function call(op,data={},files){
-  const id=++seq,source=op==="clipboard"?document.activeElement:null;
+function call(op,data={},files,source=op==="clipboard"?document.activeElement:null){
+  const id=++seq;
   const preview=op==="git"&&data.action==="diff";
   if(preview)pendingGit++;
   if(!manualUpdate&&(preview||op==="settings"&&data.settings?.自動更新確認===false))post("stopUpdate");
@@ -797,10 +797,10 @@ function extractPage(){
       const files=await call("contents",{item,scope:"metadata"});
       if(token!==latest)return;
       const view=el("div","rv officePreview extractViewer"),paths=data.files[item].paths.map(p=>p.replaceAll("\\","/"));
-      const visible=Object.create(null);
       let ticket=0;
       const app=current={paths,item,split:grip,page:current?.page||0,tab:current?.tab||0,tabBar,project:el("div","row extractProject"),
         sheets:()=>call("contents",{item,scope:"sheets"}),
+        renderCode:(parent,content)=>extractCode(parent,content,{name:"詳細.json",languages}),
         async preview(detail,path){
           const id=++ticket,index=paths.indexOf(path),hit=app.hit;
           app.current=index;app.hit=null;
@@ -809,33 +809,15 @@ function extractPage(){
             if(index<0)throw Error("ファイルが見つかりません。");
             const {body,limited}=await call("file",{item,index,preview:true});
             if(id!==ticket||token!==latest||!view.contains(detail))return;
-            for(const key of Object.keys(visible))delete visible[key];
-            visible[path]=body;
-            const outside=limited&&hit?.index===index&&hit.line>=body.split("\n").length;
-            ReportUI.preview(detail,outside?hit.text:body);
-            const bar=detail.querySelector(".rv-bar"),copy=[...bar.querySelectorAll("button")].at(-1);
-            if(limited){
-              bar.append(muted("表示上限に達しました。全文はコピーできます。"));
-              copy.onclick=async()=>{
-                try{await call("clipboard",{text:await call("file",{item,index})})}catch(e){fail(e)}
-              }
-            }
-            if(!hit||hit.index!==index)return;
-            const pre=detail.querySelector("pre"),lines=pre.querySelectorAll(".ln"),label=lines[outside?0:hit.line-1];
-            if(!label)return;
-            if(outside)label.textContent=hit.line;
-            const range=document.createRange();range.setStartAfter(label);
-            if(!outside&&lines[hit.line])range.setEndBefore(lines[hit.line]);else range.setEnd(pre,pre.childNodes.length);
-            range.deleteContents();
-            const chars=Array.from(hit.text),mark=el("mark","",chars.slice(hit.a,hit.b).join(""));
-            range.insertNode(el("span","",chars.slice(0,hit.a).join(""),mark,chars.slice(hit.b).join(""),"\n"));
-            requestAnimationFrame(()=>mark.scrollIntoView({block:"center",inline:"nearest"}))
+            const match=hit?.index===index?hit:null;
+            const outside=limited&&match&&match.line>=body.split("\n").length;
+            extractCode(detail,outside?match.text:body,{name:path,languages,match,offset:outside?match.line-1:0,
+              fullText:limited?()=>call("file",{item,index}):null})
           }catch(error){if(id===ticket)detail.replaceChildren(muted(error.message))}
         }};
       area.replaceChildren(view);
       showExtractedFiles(view,[{name:data.files[item].name,files}],app);
       find.project.replaceChildren(app.project);
-      officePreview(view,visible,languages);
       enter(view)
     };
     const find=extractFind(data.files,()=>current,async([i,index,path],line,text,a,b,kind)=>{

@@ -90,7 +90,20 @@
 .extractViewer .extractGrip{height:10px;display:grid;place-items:center;cursor:row-resize;touch-action:none}
 .extractViewer .extractGrip::after{content:"";height:3px;width:45px;background:var(--line);border-radius:3px}
 .extractViewer .extractGrip:hover::after{background:var(--a)}
-.extractViewer .rv-code pre{resize:vertical;min-height:90px}
+.extractViewer .rv-code{margin-top:0}
+@media(min-width:681px){
+  .extractViewer .rv-code:has(>canvas:not([hidden])){padding-right:86px}
+  .extractViewer .rv-code canvas{position:absolute;right:0;top:0;height:100%}
+}
+.codeFrame{position:relative;flex:1;min-width:0;border:1px solid var(--line);border-radius:10px;background:var(--paper);overflow:hidden}
+.extractViewer .codeFrame pre{resize:vertical;min-height:140px;border:0;border-radius:0;padding:12px 58px 42px 2px;scroll-padding:12px 58px 42px 0}
+.codeFrame .codeCopy,.codeFrame .codeLanguage,.codeFrame .backTop{position:absolute;right:20px;background:var(--paper);color:var(--dim);border:1px solid var(--line);box-shadow:var(--shadow)}
+.codeFrame .codeCopy,.codeFrame .backTop{width:32px;height:32px;min-height:0;padding:0;border-radius:50%}
+.codeFrame .codeCopy{top:10px}
+.codeFrame .codeCopy:has([data-icon="check"]){color:#16824d;background:color-mix(in srgb,#25b875 12%,var(--paper))}
+.codeFrame .codeLanguage{bottom:18px;font:12px/1.4 "Yu Gothic UI",sans-serif;height:26px;padding:2px 8px;border-radius:7px;max-width:50%;cursor:pointer}
+.codeFrame .backTop{bottom:52px}
+.codeFrame :is(.codeCopy,.codeLanguage,.backTop):hover{color:var(--a);border-color:var(--a);background:var(--hover)}
 .extractViewer .rv-layout>div{min-width:0}
 
 .deleteHistory:enabled:hover{background:#c62828;border-color:#c62828;color:white}

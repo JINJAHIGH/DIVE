@@ -628,16 +628,63 @@ function officeSide(rows,layout,edit,entries,hide,grid){
   draw();
   area.append(row(filter,choices),row(controls,button,ib("copy","左右を表でコピー",()=>officeCopy(rows,activePairs,grid.syntax(),layout))),view);return area
 }
+function previewTop(code,pre){
+  const top=ib("arrow-up","先頭へ戻る",()=>{
+    const y=pre.scrollTop;tween(410,t=>pre.scrollTop=y*(1-t)**3)
+  });
+  top.classList.add("backTop");top.hidden=true;code.append(top);
+  pre.addEventListener("scroll",()=>top.hidden=pre.scrollTop<pre.clientHeight/2);
+}
+// 抽出結果では検索ダイアログを使い、コードの操作はスクロール領域の外に固定する。
+function extractCode(parent,content,{name,languages,match,offset=0,fullText}){
+  const code=ReportUI.codeView(parent,content);
+  if(!code)return;
+  const {view,pre,text,rows:lines,drawMap}=code;
+  const frame=el("div","codeFrame"),language=languageSelect(["自動",...init.languages]);
+  const copy=ib("copy","全文コピー",async()=>{
+    const value=fullText?await fullText():text;
+    await call("clipboard",{text:value},undefined,copy)
+  });
+  copy.classList.add("codeCopy");
+  language.classList.add("codeLanguage");
+  language.value=languages.get(name)||"自動";
+  view.prepend(frame);frame.append(pre,copy,language);
+  previewTop(frame,pre);
+  if(fullText)view.after(muted("表示上限に達しました。全文はコピーできます。"));
+  pre.textContent=text;
+  let revision=0;
+  async function paint(){
+    const ticket=++revision,lang=language.value,auto=!language.selectedIndex;
+    languages.set(name,lang);
+    const data=await call("syntax",{name,rows:lines.map(s=>["同一","","",s]),language:auto?"":lang});
+    if(ticket!==revision||!view.isConnected)return;
+    if(auto)language.options[0].text=data.language+"（自動）";
+    setHint(language,language.selectedOptions[0].text);
+    const frag=document.createDocumentFragment();
+    lines.forEach((s,i)=>{
+      const number=i+1+offset,part=el("span");
+      if(match?.line===number){
+        const chars=Array.from(s);
+        part.append(chars.slice(0,match.a).join(""),el("mark","",chars.slice(match.a,match.b).join("")),chars.slice(match.b).join(""))
+      }else officePaint(part,s,data.spans[i]);
+      frag.append(el("span","ln",String(number)),part,"\n")
+    });
+    pre.replaceChildren(frag);
+    requestAnimationFrame(()=>{
+      drawMap();
+      if(ticket===1)pre.querySelector("mark")?.scrollIntoView({block:"center",inline:"nearest"})
+    })
+  }
+  language.onchange=()=>paint().catch(fail);
+  language.onchange()
+}
 function officePreview(view,files,remembered=new Map()){
   view.previewObserver?.disconnect();
   function prepare(pre){
     if(pre.dataset.ready)return;
     pre.dataset.ready="1";
-    const code=pre.parentElement,bar=code.previousElementSibling,top=ib("arrow-up","先頭へ戻る",()=>{
-      const y=pre.scrollTop;tween(410,t=>pre.scrollTop=y*(1-t)**3)
-    });
-    top.classList.add("backTop");top.hidden=true;code.append(top);
-    pre.addEventListener("scroll",()=>top.hidden=pre.scrollTop<pre.clientHeight/2);
+    const code=pre.parentElement,bar=code.previousElementSibling;
+    previewTop(code,pre);
     const language=languageSelect(["自動",...init.languages]),field=bar.querySelector("input");
     const current=view.querySelector(".bar button.active")?.textContent;
     const name=Object.keys(files).find(key=>files[key]&&pre.textContent.includes(files[key].slice(0,60)))||current||"";

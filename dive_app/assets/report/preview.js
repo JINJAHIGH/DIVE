@@ -1,19 +1,8 @@
-ReportUI.preview = function preview(parent,content,q='',language='vba'){
-    const {add,button,search,copy}=ReportUI;
+ReportUI.codeView = function codeView(parent,content){
+    const {add}=ReportUI;
     parent.replaceChildren();
     if(content==null)return;
     const text=typeof content==='string'?content:JSON.stringify(content,null,2);
-    const row=add(parent,'div',null,'rv-bar');
-    let matches=[],current=0;
-    const find=search(row,'本文を検索',paint);
-    const count=add(row,'span');
-    function jump(n){
-      current=(n+matches.length)%matches.length||0;
-      count.textContent=matches.length?(current+1)+' / '+matches.length:'0 件';
-      matches[current]?.scrollIntoView({block:'nearest'});
-    }
-    button(row,'前へ',()=>jump(current-1));button(row,'次へ',()=>jump(current+1));
-    const b=button(row,'全文コピー',()=>copy(text,b));
     const view=add(parent,'div',null,'rv-code');
     const pre=add(view,'pre');
     const map=add(view,'canvas');
@@ -40,6 +29,26 @@ ReportUI.preview = function preview(parent,content,q='',language='vba'){
     map.onkeydown=e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();pre.scrollTop+=e.key==='ArrowDown'?100:-100}};
     pre.onscroll=drawMap;
     requestAnimationFrame(drawMap);
+    return {view,pre,text,rows,drawMap};
+  };
+
+ReportUI.preview = function preview(parent,content,q='',language='vba'){
+    const code=ReportUI.codeView(parent,content);
+    if(!code)return;
+    const {view,pre,text,rows}=code;
+    const {add,button,search,copy}=ReportUI;
+    const row=add(parent,'div',null,'rv-bar');
+    let matches=[],current=0;
+    const find=search(row,'本文を検索',paint);
+    const count=add(row,'span');
+    function jump(n){
+      current=(n+matches.length)%matches.length||0;
+      count.textContent=matches.length?(current+1)+' / '+matches.length:'0 件';
+      matches[current]?.scrollIntoView({block:'nearest'});
+    }
+    button(row,'前へ',()=>jump(current-1));button(row,'次へ',()=>jump(current+1));
+    const b=button(row,'全文コピー',()=>copy(text,b));
+    parent.insertBefore(row,view);
     function paint(query){
       matches=[];pre.replaceChildren();
       const fragment=document.createDocumentFragment();

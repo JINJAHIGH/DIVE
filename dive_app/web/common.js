@@ -449,8 +449,7 @@ function showHint(source,event){
   const content=option?.hintParts?option:source;
   const text=content.dataset.hint;
   if(!text)return hideHint();
-  const setting=owner.hintFollow;
-  const follow=event&&event.pointerType!=="touch"&&(typeof setting==="function"?setting():setting);
+  const follow=owner.hintFollow&&event&&event.pointerType!=="touch";
   // 下の選択肢へ移るときも同じ吹き出しと速度を維持する。
   const reuse=follow&&follower&&hintSource&&hintOwner(hintSource)===owner;
   if(hintSource===source&&hintBox?.isConnected)return;

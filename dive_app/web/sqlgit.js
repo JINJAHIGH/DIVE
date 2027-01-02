@@ -490,7 +490,7 @@ function sqlCopyMenu(e,label,text,{server=false}={}){
 function serverOptions(node,servers,compact=false){
   const rich=CSS.supports("appearance","base-select");
   node.classList.add("sqlServer");
-  setHint(node,"",{follow:()=>prefs.SQL接続先ヒント追従});
+  setHint(node,"",{follow:true});
   node.replaceChildren();
   if(rich){
     const face=el("button","ghost",el("selectedcontent"));

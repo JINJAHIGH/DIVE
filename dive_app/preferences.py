@@ -104,7 +104,6 @@ class GUI設定:
     表の差分のみ: bool = True
     コードの差分のみ: bool = False
     アニメーション: bool = True
-    SQL接続先ヒント追従: bool = True
     GPU描画: bool = False
     アクセントカラー: str = "#0065ce"
     SQL接続: list | None = None

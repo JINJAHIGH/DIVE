@@ -1,5 +1,6 @@
 function showExtractedFiles(root, data, app) {
   const {add,grid,button,search,copy,string,preview} = ReportUI;
+  const detailPreview=app?.renderCode||preview;
   const pages=['概要','VBAソース','参照設定','条件付きコンパイル','Excelシート','フォーム','抽出データ'];
   const tabs=['値','数式','結合','入力規則','条件付き書式','保護','名前定義'];
   let source=0,project=0,page=app?.page||0,sheet=0,tab=app?.tab||0,files,info,projects,index,host,nav,sheetBar;
@@ -106,7 +107,7 @@ function showExtractedFiles(root, data, app) {
           if(content?.extractPath)return app.preview(detail,content.extractPath);
           app.current=null;
         }
-        preview(detail,content);
+        detailPreview(detail,content);
       },clip);
       if(app&&show)app.split?.(box);
       return result
@@ -136,7 +137,7 @@ function showExtractedFiles(root, data, app) {
       case 3:{
         const constants=get('条件付きコンパイル引数');
         list(['定数名','設定値'],constants.設定一覧||[],x=>[x.名前,x.設定値],x=>({...x,元の値:constants.元の値,Unicode原文:constants.Unicode原文}));
-        if(!constants.設定一覧?.length&&constants.元の値)preview(add(host,'div'),constants);
+        if(!constants.設定一覧?.length&&constants.元の値)detailPreview(add(host,'div'),constants);
         break;
       }
       case 4:{

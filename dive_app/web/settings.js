@@ -440,7 +440,6 @@ function settings(log=false,background=null){
   const showColor=colors.show;
   appearance.append(el("div","field row","アクセントカラー",colors.palette));
   toggle(appearance,"アニメーション","アニメーションを有効にする",true);
-  toggle(appearance,"SQL接続先ヒント追従","SQL接続先のヒントをカーソルに追従させる",true);
   for(const k of instant)if(k!=="アクセントカラー")fields[k].onchange=()=>applyNow([k]);
   const fonts=group(1,"フォントとサイズ");
   let fontsReady;
