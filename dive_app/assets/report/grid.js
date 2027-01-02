@@ -236,7 +236,14 @@ const ReportUI = (() => {
       detail?.(visible[page*size]);
     }
     render();
-    return {field,find:q=>{field.value=q;query=q.toLowerCase();refresh()}};
+    function reveal(i,column){
+      const r=visible.indexOf(i);
+      if(r<0)return;
+      page=Math.floor(r/size);render();
+      pick({},r,column);drag=null;
+      body.children[r%size].scrollIntoView({block:'nearest'})
+    }
+    return {field,reveal,find:q=>{field.value=q;query=q.toLowerCase();refresh()}};
   }
   return {grid,add,button,search,copy,string};
 })();

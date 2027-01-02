@@ -69,6 +69,15 @@ function showExtractedFiles(root, data, app) {
     const layout=add(root,'div',null,'rv-layout');
     nav=add(layout,'aside',null,app?'extractNav':'rv-tabs');
     host=add(layout,'div');
+    if(app){
+      app.sheetsInfo=index.シート一覧||[];
+      app.revealCell=(path,address,kind)=>{
+        const n=app.sheetsInfo.findIndex(s=>normalize(s.保存先)+'/セル.jsonl'===path);
+        if(n<0)return;
+        root.dataset.sheet=String(n+1);
+        page=4;tab=tabs.indexOf(kind);render(null,address)
+      }
+    }
     if(app)app.reveal=path=>{
       const p=projects[project]||{},modules=json('モジュール一覧',p.保存先接頭辞).モジュール一覧||[];
       if(page!==1||!modules.some(m=>normalize(m.保存ファイル)===path))page=6;
@@ -138,7 +147,7 @@ function showExtractedFiles(root, data, app) {
           list(['名前','適用範囲','シート','参照範囲'],defs,x=>[x.名前,x.適用範囲,x.適用先シート名,x.参照先の保存式]);break;
         }
         if(typeof officeSheet==='function'&&root.classList.contains('officePreview')){
-          const show=()=>officeSheet(host,index,kind,read,table,root);
+          const show=()=>officeSheet(host,index,kind,read,table,root,query);
           if(app&&!app.loaded&&kind!=='保護'){
             const loading=add(host,'p','シートを読み込み中…');
             app.sheets().then(values=>{

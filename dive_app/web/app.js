@@ -810,7 +810,8 @@ function extractPage(){
             if(id!==ticket||token!==latest||!view.contains(detail))return;
             for(const key of Object.keys(visible))delete visible[key];
             visible[path]=body;
-            ReportUI.preview(detail,body);
+            const outside=limited&&hit?.index===index&&hit.line>=body.split("\n").length;
+            ReportUI.preview(detail,outside?hit.text:body);
             const bar=detail.querySelector(".rv-bar"),copy=[...bar.querySelectorAll("button")].at(-1);
             if(limited){
               bar.append(muted("表示上限に達しました。全文はコピーできます。"));
@@ -819,10 +820,11 @@ function extractPage(){
               }
             }
             if(!hit||hit.index!==index)return;
-            const pre=detail.querySelector("pre"),lines=pre.querySelectorAll(".ln"),label=lines[hit.line-1];
+            const pre=detail.querySelector("pre"),lines=pre.querySelectorAll(".ln"),label=lines[outside?0:hit.line-1];
             if(!label)return;
+            if(outside)label.textContent=hit.line;
             const range=document.createRange();range.setStartAfter(label);
-            if(lines[hit.line])range.setEndBefore(lines[hit.line]);else range.setEnd(pre,pre.childNodes.length);
+            if(!outside&&lines[hit.line])range.setEndBefore(lines[hit.line]);else range.setEnd(pre,pre.childNodes.length);
             range.deleteContents();
             const chars=Array.from(hit.text),mark=el("mark","",chars.slice(hit.a,hit.b).join(""));
             range.insertNode(el("span","",chars.slice(0,hit.a).join(""),mark,chars.slice(hit.b).join(""),"\n"));
@@ -835,19 +837,15 @@ function extractPage(){
       officePreview(view,visible,languages);
       enter(view)
     };
-    const find=officeFind("抽出結果を横断検索",false,(query,single)=>{
-      if(single&&(current.current==null||current.current<0))return [];
-      return call("findExtract",{...query,...(scope.selectedIndex===2?{}:{item:current.item}),...(single?{index:current.current}:{})})
-    },async([i,index,path],line,text,a,b)=>{
+    const find=extractFind(data.files,()=>current,async([i,index,path],line,text,a,b,kind)=>{
       if(current.item!==i){
         file.selectedIndex=i;await file.onchange("search");
         if(current.item!==i)return
       }
+      if(kind)return current.revealCell(path,line,kind);
       current.hit={index,line,text,a,b};
       current.reveal(path)
     });
-    const scope=find.querySelector("select");
-    if(data.files.length>1)scope.add(new Option("すべての抽出対象"));
     await file.onchange();
     const multi=data.files.length>1;
     const head=row(multi?file:el("span","filename",data.files[0].name),multi&&ib("arrow-down","次のファイルへ",()=>{

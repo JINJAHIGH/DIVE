@@ -302,31 +302,138 @@ function chooseFolders(direct,nested){
     dlg.addEventListener("close",()=>resolve(dlg.returnValue?dlg.returnValue==="all":null))
   })
 }
-function extractFind(hint,query,controls,detail,hits){
-  const project=el("div","projectSlot"),extra=el("div","findOptions",detail,hits);
-  const trigger=ib("magnifying-glass",hint+" (Ctrl+F)",()=>box.openSearch());
-  const glass=el("div","findGlass",trigger,controls);
-  const box=el("div","extractFind",row(project,glass),extra);
-  box.project=project;
-  function expand(open){
-    box.classList.toggle("expanded",open);
-    trigger.setAttribute("aria-expanded",open);
-    controls.inert=extra.hidden=!open
+function extractFind(files,context,jump){
+  const hint="抽出結果を横断検索",project=el("div","projectSlot");
+  const trigger=ib("magnifying-glass",hint+" (Ctrl+F)",open);
+  const box=el("div","extractFind",project,trigger),dlg=el("dialog","extractSearch");
+  const query=input("検索する文字列"),history=el("datalist"),status=muted(""),results=el("div","findResults");
+  const scope=select(["現在の抽出対象",...(files.length>1?["すべての抽出対象"]:[]),"表示中のデータ"]);
+  const target=select(["すべて","VBAソース","値","数式"]),order=select(["行","列"]);
+  const exact=check("大文字と小文字を区別"),width=check("半角と全角を区別");
+  const whole=check("行全体が一致"),word=check("単語単位"),wildcard=check("ワイルドカード（*、?）",true);
+  const options=el("details","findSettings",el("summary","","検索オプション"),
+    el("div","findGrid",stack(el("label","","検索場所",scope),el("label","","検索対象",target),el("label","","検索方向",order)),
+      stack(exact,whole,width,word,wildcard)));
+  const close=()=>dlg.close();
+  const heading=row(icon("magnifying-glass"),title(hint),space(),ib("xmark","閉じる",close));
+  heading.classList.add("findTitle");
+  options.open=true;
+  history.id="extractTerms";query.setAttribute("list",history.id);query.autofocus=true;
+  query.autocomplete="off";
+  const all=btn("すべて検索",()=>seek(0)),prev=btn("前を検索",()=>seek(-1)),next=primary("次を検索",()=>seek(1));
+  dlg.setAttribute("aria-label",hint);status.setAttribute("role","status");
+  dlg.append(stack(heading,row(query,history),options,row(status,space(),all,prev,next,btn("閉じる",close)),results));
+  let hits=null,index=-1,version=0,list;
+  function place(x,y){
+    dlg.style.margin="0";
+    dlg.style.left=Math.max(0,Math.min(innerWidth-dlg.offsetWidth,x))+"px";
+    dlg.style.top=Math.max(0,Math.min(innerHeight-dlg.offsetHeight,y))+"px"
   }
-  expand(false);
-  box.openSearch=()=>{expand(true);query.focus({preventScroll:true});query.select()};
-  box.dismiss=()=>{if(!query.value.trim())expand(false)};
-  box.onkeydown=e=>{
-    if(e.key==="Escape"&&!e.isComposing){
-      e.preventDefault();expand(false);trigger.focus()
-    }
+  const fit=new ResizeObserver(()=>{
+    if(dlg.open&&dlg.style.left)place(parseFloat(dlg.style.left),parseFloat(dlg.style.top))
+  });
+  dlg.onclose=()=>{
+    if(dlg.open)return;
+    version++;fit.disconnect();dlg.remove();
+    if(!hits)status.textContent=""
   };
+  function reset(){
+    version++;hits=null;index=-1;status.textContent="";results.replaceChildren();list=null;
+    const sheet=scope.selectedIndex>=filesScopeCount;
+    target.options[1].disabled=sheet;
+    if(sheet&&target.value==="VBAソース")target.selectedIndex=0;
+    const cells=sheet||["値","数式"].includes(target.value);
+    order.disabled=!cells;order.title=cells?"":"値・数式またはシートを選択すると変更できます";
+    whole.lastChild.textContent=cells?"セル内容が完全に一致":"行全体が一致";
+    all.disabled=prev.disabled=next.disabled=!query.value
+  }
+  const filesScopeCount=scope.options.length;
+  function open(){
+    if(!dlg.open){
+      const {sheetsInfo:sheets,current}=context(),old=scope.value;
+      scope.options.length=filesScopeCount;
+      for(const sheet of sheets)scope.add(new Option("シート　"+sheet.シート名,sheet.保存先));
+      scope.options[filesScopeCount-1].disabled=!(current>=0&&current!=null);
+      scope.value=old;
+      if(scope.selectedIndex<0||scope.selectedOptions[0].disabled)scope.selectedIndex=0;
+      if(old!==scope.value||scope.value==="表示中のデータ")reset();
+      body.append(dlg);dlg.showModal();fit.observe(dlg);fit.observe(body)
+    }
+    query.focus({preventScroll:true});query.select()
+  }
+  function excerpt(text,a,b){
+    const chars=Array.from(text);
+    return el("span","",a>40?"…":"",chars.slice(Math.max(0,a-40),a).join(""),
+      el("mark","",chars.slice(a,b).join("")),chars.slice(b,b+80).join(""),chars.length>b+80?"…":"")
+  }
+  function showList(){
+    if(list)return;
+    list=columns(["ファイル","場所","行・セル","内容"],hits,([ [i,,path],n,text,a,b,kind ],k)=>{
+      return [files[i].name,kind?path.split("/").at(-2)+" ・ "+kind:path,btn(String(n),()=>move(k)),excerpt(text,a,b)]
+    });
+    list.onclick=e=>{
+      const tr=e.target.closest("tr[data-row]");
+      if(tr&&!e.target.closest("button"))move(+tr.dataset.row).catch(fail)
+    };
+    results.replaceChildren(list)
+  }
+  async function move(k){
+    index=(k+hits.length)%hits.length;
+    status.textContent=(index+1)+" / "+hits.length+" 件";
+    if(list){
+      list.reveal(index);
+      for(const tr of list.querySelectorAll("tbody tr"))tr.classList.toggle("selected",+tr.dataset.row===index)
+    }else{
+      const [[i,,path],n,text,a,b,kind]=hits[index];
+      const place=kind?path.split("/").at(-2)+" ・ "+kind+" ・ "+n:path+" ・ "+n+" 行";
+      results.replaceChildren(el("div","findMatch",muted(files[i].name+"　"+place),excerpt(text,a,b)))
+    }
+    await jump(...hits[index])
+  }
+  async function seek(direction){
+    if(!query.value)return;
+    if(!hits){
+      const ticket=++version,app=context(),sheet=scope.selectedIndex>=filesScopeCount;
+      const args={query:query.value,positions:true,word:word.box.checked,whole:whole.box.checked,
+        caseSensitive:exact.box.checked,ignoreWidth:!width.box.checked,wildcard:wildcard.box.checked,
+        byColumn:order.selectedIndex===1,target:sheet&&target.value==="すべて"?"セル":target.value};
+      if(scope.value!=="すべての抽出対象")args.item=app.item;
+      if(scope.value==="表示中のデータ")args.index=app.current;
+      if(sheet)args.index=app.paths.indexOf(scope.value+"/セル.jsonl");
+      const terms=[query.value,...Array.from(history.options,o=>o.value).filter(t=>t!==query.value)].slice(0,12);
+      history.replaceChildren(...terms.map(t=>new Option(t,t)));
+      status.textContent="検索中…";
+      let data;
+      try{data=await call("findExtract",args)}
+      catch(error){if(ticket===version)status.textContent=error.message;return}
+      if(ticket!==version)return;
+      hits=data
+    }
+    if(!hits.length){status.textContent="一致なし";return}
+    if(!direction){showList();status.textContent=hits.length+" 件";return}
+    await move(index<0?(direction>0?0:-1):index+direction)
+  }
+  dlg.addEventListener("input",reset);
+  dlg.onkeydown=e=>{
+    if(e.isComposing)return;
+    if(e.ctrlKey&&e.key.toLowerCase()==="f"){e.preventDefault();e.stopPropagation();open()}
+    if(e.key==="Enter"&&e.target===query){e.preventDefault();seek(e.shiftKey?-1:1).catch(fail)}
+  };
+  heading.onpointerdown=e=>{
+    if(e.button||e.target.closest("button"))return;
+    const rect=dlg.getBoundingClientRect(),dx=e.clientX-rect.left,dy=e.clientY-rect.top;
+    heading.setPointerCapture(e.pointerId);
+    heading.onpointermove=p=>place(p.clientX-dx,p.clientY-dy)
+  };
+  heading.onlostpointercapture=()=>heading.onpointermove=null;
+  dlg.onclick=e=>{
+    if(e.target!==dlg)return;
+    const r=dlg.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()
+  };
+  box.project=project;box.reset=reset;box.openSearch=open;
   return box
 }
-document.addEventListener("click",e=>{
-  const box=document.querySelector(".extractFind.expanded");
-  if(box&&!box.contains(e.target.closest(".findGlass,.findOptions")))box.dismiss()
-},true);
 function officeFind(hint,compare,search,jump){
   const query=input(hint),wildcard=check("ワイルドカード（*、?）",true),word=check("単語単位"),exact=check("大文字と小文字を区別");
   const scope=select(["現在のファイル","全ファイル"],"全ファイル"),side=select(["すべて","変更前","変更後"]);
@@ -351,8 +458,7 @@ function officeFind(hint,compare,search,jump){
     counter.textContent="一致なし"
   }
   const controls=row(query,scope,counter,btn("前を検索",()=>seek(-1)),btn("検索",()=>seek(1)));
-  const box=compare?el("details","officeFind",el("summary","",hint),controls,detail,hits)
-    :extractFind(hint,query,controls,detail,hits);
+  const box=el("details","officeFind",el("summary","",hint),controls,detail,hits);
   box.reset=reset;box.addEventListener("input",reset);
   query.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();seek(e.shiftKey?-1:1).catch(fail)}};
   return box
@@ -648,7 +754,7 @@ function officeSplit(list,content){
   };
   grip.onlostpointercapture=()=>grip.onpointermove=null;return layout
 }
-function officeSheet(host,index,kind,read,table,root){
+function officeSheet(host,index,kind,read,table,root,cell){
   const sheets=index.シート一覧||[],box=select(["すべてのシート",...sheets.map(s=>s.シート名)]),address=input("セル番地"),info=muted("");
   const page=el("div"),jumpData=code("");
   box.selectedIndex=+root.dataset.sheet||0;
@@ -714,7 +820,11 @@ function officeSheet(host,index,kind,read,table,root){
     const ranges=box.selectedIndex?load(sheets[box.selectedIndex-1],"範囲").filter(r=>contains(r.範囲,target)):[];
     jumpData.textContent=target+" に該当する表示行がありません。"+(ranges.length?"\n"+JSON.stringify({適用範囲:ranges},null,2):"")
   }
-  box.onchange=render;officeKey([address],jump);render()
+  box.onchange=render;officeKey([address],jump);render();
+  if(cell){
+    address.value=cell;
+    result.reveal(records.findIndex(r=>r.data.番地===cell),1)
+  }
 }
 // 同じ行高・余白の下地に色を描き、入力・選択・IME は textarea に任せる。
 function officeEditor(field,label){

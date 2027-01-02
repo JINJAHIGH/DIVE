@@ -98,29 +98,40 @@
 .extractViewer .rv-layout .extractNav{padding:0;top:0;display:block}
 .extractViewer .vertical button{white-space:normal;overflow-wrap:anywhere}
 .sheetTabs{display:flex;margin-bottom:10px}
-.extractFind{container-type:inline-size}
-.projectSlot,.extractProject{min-width:0}
+.extractFind,.findTitle{display:flex;align-items:center;gap:10px}
+.projectSlot,.extractProject{min-width:0;overflow:hidden}
+.projectSlot{flex:1}
 .extractProject strong{white-space:nowrap}
-.extractProject span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.findGlass{position:relative;margin-left:auto;flex:none;width:34px;min-height:34px;border:1px solid var(--line);border-radius:18px;overflow:clip;background:color-mix(in srgb,var(--side) 60%,transparent);backdrop-filter:blur(16px) saturate(150%);box-shadow:inset 0 1px 1px #fff6,0 1px 3px #14234810;transition:width .36s cubic-bezier(.22,.85,.28,1.04),border-radius .28s,box-shadow .28s}
-.findGlass>.ghost{position:absolute;right:0;top:0;width:32px;height:32px;color:var(--a);border-radius:50%;padding:0}
-.findGlass:focus-within{border-color:var(--a);box-shadow:0 0 0 2px color-mix(in srgb,var(--a) 14%,transparent),inset 0 1px #fff6}
-.findGlass>.row{position:absolute;right:0;width:min(554px,100cqi - 2px);gap:6px;padding:4px 38px 4px 5px;visibility:hidden;opacity:0;transform-origin:right;transform:scale(.88);transition:opacity .14s,transform .32s var(--ease),visibility 0s .14s}
-.findGlass .row>*{flex-shrink:0}
-.findGlass .row>input{flex:1;width:0}
-.findGlass select{max-width:11em}
-.findGlass .muted{white-space:nowrap}
-.findGlass .row button{padding-inline:9px}
-.expanded .findGlass{width:min(556px,100%);border-radius:15px}
-.expanded .findGlass>.row{position:relative;visibility:visible;opacity:1;transform:none;transition-delay:.06s,.06s,0s;pointer-events:none}
-.expanded .findGlass>.row>*{pointer-events:auto}
-.expanded .findGlass>.ghost{top:calc(50% - 16px);z-index:1}
-.findOptions{margin-top:8px}
-.findOptions .row{flex-wrap:wrap}
-@container (max-width:745px){
-  .expanded>.row{flex-wrap:wrap}
-  .expanded .findGlass{width:100%}
-  .findGlass>.row{width:100cqi;flex-wrap:wrap}
-}
-@container (max-width:490px){.findGlass .row>input{flex-basis:100%}}
-@media(prefers-reduced-motion:reduce){.findGlass,.findGlass>.row{transition:none}}
+.extractProject span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.extractFind>.ghost{width:34px;height:34px;border-radius:50%;color:var(--a);background:var(--hover)}
+.extractFind>.ghost:hover{background:var(--a);color:white}
+dialog.extractSearch{width:min(610px,94vw);padding:18px 22px 22px;border-radius:18px}
+.extractSearch::backdrop{background:#1020401a;backdrop-filter:none}
+.extractSearch>.stack{gap:16px}
+.findTitle{cursor:move;touch-action:none}
+.findTitle>svg{color:var(--a);width:19px;height:19px}
+.findTitle .ghost{border-radius:50%;padding:6px;color:var(--dim)}
+.extractSearch input[list]{padding:10px 14px;border-radius:10px;background:var(--base);font-size:1.08em}
+.extractSearch input[list]:focus{outline:none;border-color:var(--a);box-shadow:0 0 0 3px var(--hover)}
+.findSettings{border-block:1px solid var(--line)}
+.findSettings summary{color:var(--a);padding-block:11px}
+.findGrid{display:grid;grid-template-columns:1fr 1.08fr;gap:26px;padding:4px 0 18px}
+.findGrid .stack{gap:10px;justify-content:space-between}
+.findGrid label{white-space:nowrap;gap:8px}
+.findGrid select{flex:1;width:0}
+.findGrid input{margin:0}
+.extractSearch>.stack>.row{flex-wrap:wrap;gap:8px}
+.findResults:empty{display:none}
+.findResults .scroll{max-height:32vh}
+.findResults table{table-layout:fixed}
+.findResults th:nth-child(1){width:21%}
+.findResults th:nth-child(2){width:28%}
+.findResults th:nth-child(3){width:86px}
+.findResults td{word-break:break-all;white-space:pre-wrap;cursor:pointer}
+.findResults tr:is(:hover,.selected) td{background:var(--hover)}
+.findResults button{min-height:24px;padding:2px 6px;color:var(--a)}
+@media(max-width:580px){.findGrid{grid-template-columns:1fr;gap:12px}}
+.findMatch{background:var(--base);border-radius:10px;padding:10px 14px;overflow-wrap:anywhere;max-height:20vh;overflow:auto}
+.findMatch .muted{margin-bottom:5px}
+.findGrid select:disabled{opacity:.55}
+.extractSearch mark{background:#ffe295;color:#332407;border-radius:3px}

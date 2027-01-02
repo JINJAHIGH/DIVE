@@ -292,7 +292,10 @@ class Session:
             path = output(d) / datetime.now().strftime("検索結果_%Y%m%d_%H%M%S_%f.tsv")
             TSVを書き出す(path, ("path", "kind", "location", "value"), self.matches)
             return path
-        if op in ("findDiff", "findExtract"):
+        if op == "findExtract":
+            from .extract_search import search as search_extraction
+            return search_extraction(self, d)
+        if op == "findDiff":
             term = d["query"]
             pattern = re.escape(term)
             if d.get("wildcard"):
@@ -303,28 +306,9 @@ class Session:
                 pattern = rf"(?<!\w)(?:{pattern})(?!\w)"
             rx = re.compile(pattern, 0 if d.get("caseSensitive") else re.I)
             hits = []
-            if op == "findDiff":
-                files = list(self.diffs.values())
-                side = {"old": "追加", "new": "削除"}.get(d.get("side"))
-                groups = ((i, (r[3] if r[0] != side else None for r in files[i].行を列挙())) for i in d["visible"])
-            else:
-                def documents():
-                    for i, item in enumerate(self.items):
-                        if d.get("item", i) != i:
-                            continue
-                        for j, path in enumerate(item.view.保存ファイル):
-                            if d.get("index", j) != j:
-                                continue
-                            if self.cancel.is_set():
-                                raise InterruptedError("検索を中止しました。")
-                            try:
-                                text = self.extract_text(item, path, preview=d.get("positions", False))
-                                if d.get("positions"):
-                                    text = text["body"]
-                            except (OSError, ValueError, KeyError):
-                                continue
-                            yield (i, j, path.as_posix()), text.split("\n")
-                groups = documents()
+            files = list(self.diffs.values())
+            side = {"old": "追加", "new": "削除"}.get(d.get("side"))
+            groups = ((i, (r[3] if r[0] != side else None for r in files[i].行を列挙())) for i in d["visible"])
             for key, rows in groups:
                 for n, line in enumerate(rows, 1):
                     if line is None:
