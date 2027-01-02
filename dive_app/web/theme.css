@@ -34,7 +34,7 @@ h1 svg{width:26px;height:28px}
 .windowEdge:is(.sw,.se,.s){bottom:0}
 .windowEdge:is(.w,.nw,.sw){left:0}
 .windowEdge:is(.e,.ne,.se){right:0}
-.railMenu hr{border:0;border-top:1px solid var(--line);margin:4px}
+.railMenu hr,.sqlCopyMenu hr{border:0;border-top:1px solid var(--line);margin:4px}
 .railMenu button[role=menuitemradio]{padding-left:34px;position:relative}
 .railMenu button[role=menuitemradio] svg{position:absolute;left:10px;color:var(--a)}
 #actions .close:hover{background:#d42f36;color:#fff}

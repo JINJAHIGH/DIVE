@@ -673,7 +673,7 @@ function settings(log=false,background=null){
     dialog.addEventListener("close",remove,{once:true});
     for(const type of ["resize","preferences"])window.addEventListener(type,remove,{once:true,signal:lifetime.signal})
   }
-  dialog.showModal();choose(log==="appearance"?1:log===true?5:0);
+  dialog.showModal();choose(log==="appearance"?1:log==="sql"?2:log===true?5:0);
   const observer=new ResizeObserver(align);
   observer.observe(navList);
   dialog.addEventListener("close",()=>{stopSlide();observer.disconnect()},{once:true});

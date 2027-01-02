@@ -467,19 +467,25 @@ let sqlSlot=0;
 function serverColor(color,production){
   return color||(production?"#ff2438":"#25f565")
 }
-function sqlCopyMenu(e,label,text){
+function sqlCopyMenu(e,label,text,{server=false}={}){
   e.preventDefault();
   hideHint();
   const action=btn(row(icon("copy"),label),()=>{
     popup.hidePopover();return call("clipboard",{text})
   },"ghost");
   const popup=el("div","sqlChecks sqlCopyMenu",action);
+  if(server){
+    action.disabled=!text;
+    popup.append(el("hr"),btn(row(icon("gear"),"SQL設定を開く"),()=>{
+      popup.hidePopover();return openSettings("sql")
+    },"ghost"))
+  }
   popup.popover="auto";
   popup.ontoggle=()=>{if(!popup.matches(":popover-open"))popup.remove()};
   (topDialog()||body).append(popup);popup.showPopover();
   popup.style.left=Math.max(4,Math.min(e.clientX,innerWidth-popup.offsetWidth-4))+"px";
   popup.style.top=Math.max(4,Math.min(e.clientY,innerHeight-popup.offsetHeight-4))+"px";
-  action.focus({preventScroll:true})
+  popup.querySelector("button:enabled").focus({preventScroll:true})
 }
 function serverOptions(node,servers,compact=false){
   const rich=CSS.supports("appearance","base-select");
@@ -506,7 +512,7 @@ function serverOptions(node,servers,compact=false){
   node.oncontextmenu=e=>{
     const index=e.target.closest("option")?.index??node.selectedIndex;
     const address=servers[index]?.address;
-    if(address)sqlCopyMenu(e,"サーバーアドレスをコピーする",address)
+    sqlCopyMenu(e,"サーバーアドレスをコピーする",address,{server:true})
   };
   node.onpointerdown=hideHint;
   node.onblur=hideHint
