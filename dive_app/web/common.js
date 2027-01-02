@@ -369,16 +369,86 @@ function helpTip(text){
 function withHelp(control,text){
   return el("div","withHelp",control,helpTip(text))
 }
-function hideHint(){hintBox?.remove();hintBox=hintSource=null}
+// 接続先では同じ吹き出しを使い回し、行をまたいでも追従速度を保つ。
+let serverHint;
+function followServer(box){
+  let frame=0,last=0,x,y,vx=0,vy=0,tx,ty,width,height;
+  function paint(){box.style.translate=x+"px "+y+"px"}
+  function tick(now){
+    frame=0;
+    if(!box.isConnected)return;
+    // CursorFollow のばね (k=500, c=50) を小刻みに積分する。
+    let dt=Math.min(.064,Math.max(0,now-last)/1000);
+    last=now;
+    while(dt>0){
+      const step=Math.min(dt,1/240);
+      vx+=(500*(tx-x)-50*vx)*step;vy+=(500*(ty-y)-50*vy)*step;
+      x+=vx*step;y+=vy*step;dt-=step
+    }
+    if(Math.hypot(tx-x,ty-y)<.1&&Math.hypot(vx,vy)<2){
+      x=tx;y=ty;vx=vy=0
+    }else frame=requestAnimationFrame(tick);
+    paint()
+  }
+  function move(e){
+    const above=e.clientY+height+25>innerHeight;
+    const maxX=innerWidth-width-6,maxY=innerHeight-height-6;
+    tx=Math.max(6,Math.min(e.clientX+12,maxX));
+    ty=Math.max(6,Math.min(above?e.clientY-height-10:e.clientY+19,maxY));
+    box.style.transformOrigin=(e.clientX>tx+width/2?"right ":"left ")+(above?"bottom":"top");
+    if(x==null||!motion()){x=tx;y=ty;vx=vy=0;paint();return}
+    if(!frame){last=performance.now();frame=requestAnimationFrame(tick)}
+  }
+  function update(text,event){
+    box.textContent=text;width=box.offsetWidth;height=box.offsetHeight;
+    if(x!=null){x=Math.min(x,innerWidth-width-6);y=Math.min(y,innerHeight-height-6);paint()}
+    move(event)
+  }
+  function remove(){
+    cancelAnimationFrame(frame);
+    document.removeEventListener("pointermove",move);
+    box.remove();serverHint=null
+  }
+  function leave(){
+    cancelAnimationFrame(frame);
+    document.removeEventListener("pointermove",move);
+    const style=getComputedStyle(box);
+    const exit=box.animate([{scale:style.scale,opacity:style.opacity},{scale:0,opacity:0}],
+      {duration:200,easing:"cubic-bezier(.4,0,.2,1)",fill:"forwards"});
+    exit.onfinish=()=>{if(box.isConnected)remove()}
+  }
+  document.addEventListener("pointermove",move);
+  if(motion()){
+    const w=Math.sqrt(550-15*15);
+    box.animate(Array.from({length:31},(_,i)=>{
+      const t=i/100;
+      return {scale:i===30?1:1-Math.exp(-15*t)*(Math.cos(w*t)+15/w*Math.sin(w*t)),opacity:i/30}
+    }),{duration:300,id:"serverHintIn"})
+  }
+  return {update,leave,remove}
+}
+function hideHint(){
+  if(serverHint)serverHint.remove();
+  else hintBox?.remove();
+  hintBox=hintSource=null
+}
 function showHint(source,event){
-  if(hintSource===source)return;
-  hideHint();
+  if(hintSource===source||(!source&&!hintSource))return;
   const text=source?.dataset.hint||source?.title;
+  const follow=text&&event&&event.pointerType!=="touch"&&source.matches("select.sqlServer,.sqlServer option");
+  if(follow&&serverHint&&hintSource?.closest(".sqlServer")===source.closest(".sqlServer")){
+    hintSource=source;serverHint.update(text,event);return
+  }
+  hideHint();
   if(!text||source.closest("#sidebar nav"))return;
   hintSource=source;hintBox=el("div","hintBox",text);
   (topDialog()||body).append(hintBox);
-  if(source.matches("option")&&hintBox.showPopover){
+  if((follow||source.matches("option"))&&hintBox.showPopover){
     hintBox.popover="manual";hintBox.showPopover()
+  }
+  if(follow){
+    hintBox.classList.add("serverHint");
+    serverHint=followServer(hintBox);serverHint.update(text,event);return
   }
   const r=source.getBoundingClientRect(),h=hintBox.offsetHeight;
   hintBox.style.left=Math.max(4,Math.min(event?.clientX??r.left,innerWidth-hintBox.offsetWidth-6))+"px";
@@ -386,7 +456,15 @@ function showHint(source,event){
   hintBox.style.top=(y+h+21>innerHeight?Math.max(4,(event?.clientY??r.top)-h-5):y+(event?16:5))+"px"
 }
 document.addEventListener("pointerover",e=>showHint(e.target.closest("[data-hint],[title]"),e));
-document.addEventListener("pointerout",e=>{if(!hintSource?.contains(e.relatedTarget))hideHint()});
+document.addEventListener("pointerout",e=>{
+  if(!hintSource||hintSource.contains(e.relatedTarget))return;
+  if(serverHint&&motion()){
+    if(e.relatedTarget?.closest?.(".sqlServer")===hintSource.closest(".sqlServer"))return;
+    serverHint.leave();hintSource=hintBox=null
+  }else hideHint()
+});
+window.addEventListener("blur",hideHint);
+window.addEventListener("resize",hideHint);
 document.addEventListener("focusout",hideHint);
 document.addEventListener("focusin",e=>{if(e.target.matches(".helpTip:focus-visible"))showHint(e.target)});
 document.addEventListener("scroll",hideHint,true);

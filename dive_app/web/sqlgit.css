@@ -14,6 +14,7 @@
 .sqlServer::picker(select){padding:4px}
 .sqlServer option{border-radius:5px;padding:6px 9px}
 .hintBox[popover]{margin:0;inset:auto;color:var(--text)}
+.hintBox.serverHint{inset:0 auto auto 0;margin:0;width:max-content;pointer-events:none}
 dialog.sqlBulk{width:min(390px,90vw)}
 dialog.sqlBulk::backdrop{backdrop-filter:blur(5px);background:linear-gradient(120deg,#25304730,#18263e3d);animation:veil .24s ease-out}
 .sqlControls{display:grid;gap:14px;margin:0;padding:0;min-width:0;border:0;grid-template-columns:minmax(0,1fr)}
