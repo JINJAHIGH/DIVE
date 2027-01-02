@@ -388,7 +388,8 @@ def sql(session, d):
     if action == "labels":
         from .sql.config import SQL候補
         servers, _ = session.servers()
-        return dict(servers=[dict(key=s.接続名, name=s.表示名, prod=s.production, color=s.色,
+        return dict(kinds=snapshot.種類名, columns=snapshot.項目, rights=snapshot.権限項目,
+                    servers=[dict(key=s.接続名, name=s.表示名, prod=s.production, color=s.色,
                                   address=s.server, auth=s.認証) for s in servers],
                     schemas=settings.SQLスキーマ候補 or SQL候補("SQLスキーマ候補"),
                     roles=settings.SQL権限ロール候補 if settings.SQL権限ロール候補 is not None else SQL候補("SQL権限ロール候補"))
@@ -484,7 +485,7 @@ def sql(session, d):
     for key, server in (("sourceKey", src), ("targetKey", dst)):
         if key in d and d[key] != server.接続名:
             raise ValueError("接続先が変更されました。再選択してください。")
-    targets = lines(d["paths"])
+    targets = list(dict.fromkeys(x.strip() for x in d["paths"].splitlines() if x.strip()))
     if not targets:
         raise ValueError("対象を1行ずつ入力してください。")
     events = []
@@ -508,7 +509,22 @@ def sql(session, d):
         return dict(result=result, log=events, audit=inspection.権限監査Markdown(result, events))
     raw = [[r.src, r.dst, r.prefix] for r in _sql_targets(d["paths"])]
     if action == "preview":
-        return jobs.preview(db.connect, src, dst, raw, limit, log, cancel, progress)
+        import json
+
+        def cell(v):
+            if v is None:
+                return "NULL"
+            if isinstance(v, bytes):
+                return "0x" + v.hex()
+            return json.dumps(v, ensure_ascii=False) if isinstance(v, str) else str(v)
+
+        result = jobs.preview(db.connect, src, dst, raw, limit, log, cancel, progress)
+        for item in result.items:
+            data = item["data"]
+            if data:
+                data.details = [[list(map(cell, row)) if row is not None else None for row in pair]
+                                for pair in data.details]
+        return result
     dry = d.get("dry", True) is not False
     server = src if action == "grant" else dst
     if not dry and d.get("confirm") != (server.server if server.production else server.表示名):
@@ -517,7 +533,7 @@ def sql(session, d):
         if d["verb"] not in inspection.操作一覧 or any(p not in inspection.権限一覧 for p in d["rights"]):
             raise ValueError("権限の指定を確認してください。")
         result = inspection.権限を設定(src, targets, d["principal"], d["verb"], ", ".join(inspection.権限選択(d["rights"])), dry,
-                                 output(d), log, cancel, progress)
+                                 Path.home() / "Documents" / "DIVE" / "SQL" / "out", log, cancel, progress)
         return dict(result=result, log=events, audit=inspection.権限監査Markdown(result, events))
     if action != "migrate":
         raise ValueError("SQL の操作を確認してください。")

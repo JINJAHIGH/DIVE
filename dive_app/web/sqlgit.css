@@ -19,10 +19,32 @@ dialog.sqlBulk::backdrop{backdrop-filter:blur(5px);background:linear-gradient(12
 .sqlControls{display:grid;gap:14px;margin:0;padding:0;min-width:0;border:0;grid-template-columns:minmax(0,1fr)}
 .sqlForm,.sqlForm .stack,.gitWorkspace .stack{min-width:0}
 .sqlForm .row,.gitWorkspace .row{flex-wrap:wrap;gap:8px}
-.sqlForm .row>.fill,.gitWorkspace .row>.fill{min-width:120px}
+.sqlForm .row>input.fill,.gitWorkspace .row>.fill{min-width:120px}
+.sqlForm .sqlProgress{position:sticky;top:0;z-index:2;background:var(--paper);padding:7px 12px;border-radius:8px}
+.sqlForm progress{width:130px;accent-color:var(--a)}
+.sqlForm .sqlChoice{display:block;text-align:left}
+.sqlForm .sqlEntry .row>.sqlLabel{min-width:65px}
+.sqlTree button[data-state]:not([data-state=""]):not([data-state="同じ"])::before{content:"";background:var(--a);border-radius:50%;width:7px;height:7px;flex:none}
 .sqlForm select{max-width:100%}
 .sqlForm .row>select{max-width:min(340px,100%)}
 .sqlForm .card{padding:16px}
+.sqlForm .sqlEntry{gap:9px}
+.sqlForm .sqlEntry.permissions{gap:4px}
+.sqlForm .card.sqlLoad{padding:20px 22px}
+.sqlForm .withHelp:has(.sqlChoice){min-width:min(244px,100%);max-width:320px;flex:1}
+.sqlForm .withHelp>.sqlChoice{flex:1;min-width:0}
+.sqlChecks input[type=checkbox]:not(.switch){border-color:var(--a);border-radius:3px}
+.sqlEntry .sqlObjects{min-height:95px;height:max(95px,calc(100vh - 570px));resize:none}
+.sqlEntry.permissions .sqlObjects{min-height:74px;max-height:80px}
+.sqlEntry.permissions input[readonly]{cursor:pointer}
+.sqlEntry .sqlTargetSheet{height:136px;max-height:136px}
+.sqlForm .sqlWarning{background:#ffe1da;color:#922911;padding:4px 9px;border-radius:6px}
+.sqlChoice{min-width:min(220px,100%);max-width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sqlChoice::after{content:"▾";float:right;margin-left:8px}
+.sqlChecks{position:fixed;inset:auto;margin:0;max-width:calc(100vw - 8px);max-height:min(320px,50vh);padding:4px;background:var(--paper);color:var(--text);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px #0002}
+.sqlChecks label{display:flex;gap:9px;padding:6px 9px;border-radius:5px;transition:background-color .14s}
+.sqlChecks label:is(:hover,:has(:focus-visible)){background:var(--hover)}
+dialog.sqlRoles{width:min(420px,94vw)}
 .sqlForm .card>.muted{white-space:pre-line}
 .sqlForm .scroll{user-select:text}
 .sqlForm table{width:100%}
@@ -37,7 +59,15 @@ dialog.sqlBulk::backdrop{backdrop-filter:blur(5px);background:linear-gradient(12
 .migrationRows td{padding:3px}
 .migrationRows td input:not([type=checkbox]){width:100%;border-color:transparent;background:transparent}
 
+.sqlPreviewList tr{cursor:pointer}
+.sqlPreviewList tr.active{background:var(--hover);color:var(--a)}
+.sqlPreviewList tr[data-state="変更"] td:last-child{background:#dca20c3c}
+.sqlPreviewList tr[data-state="新規"] td:last-child{background:#16b16a3c}
+.sqlPreviewList tr[data-state="エラー"] td:last-child{background:#ef50503c}
 .sqlForm .sqlWrite{background:#c62828!important;color:white!important}
+.sqlCode td:last-child{white-space:pre;font-family:var(--mono,Consolas,monospace);user-select:text}
+.sqlCode td:first-child{color:var(--muted);text-align:right;user-select:none;width:1%}
+.sqlCode .hit{background:#ffde74;color:#191c21}
 .sqlForm .sqlTree{display:grid;gap:6px;max-height:58vh;overflow:auto}
 .sqlForm .sqlTree summary,.sqlForm .sqlTree button{white-space:normal;overflow-wrap:anywhere;text-align:left}
 .sqlKind,.sqlStatus{color:white;display:inline-grid;place-items:center;vertical-align:middle;flex:none}

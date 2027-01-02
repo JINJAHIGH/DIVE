@@ -37,7 +37,7 @@ function status(text,error=false){
   label.textContent=String(text).split("\n")[0];label.title=String(text);
   logLine(text,error===true?"ERROR":error||"INFO")
 }
-function toast(text,error=false,actions=[]){
+function toast(text,error=false,actions=[],duration){
   const msg=String(text);
   const level=error===true?"ERROR":error||(/失敗|できません|読み込めません/.test(msg.split("\n")[0])?"ERROR":"INFO");
   status(msg,level);
@@ -48,7 +48,7 @@ function toast(text,error=false,actions=[]){
     return
   }
   if(document.hidden||hostHidden)post("notify",{text:msg.slice(0,240)});
-  notices.show(msg,level,category(),actions)
+  return notices.show(msg,level,category(),actions,duration)
 }
 function fail(e){toast(e.message||String(e),true)}
 window.addEventListener("unhandledrejection",e=>fail(e.reason));
@@ -98,7 +98,7 @@ bridge.addEventListener("message",({data})=>{
   }
   if(data.clearLog){sessionLog.length=0;document.dispatchEvent(new Event("logChanged"));return}
   if(data.log){logLine(data.log,data.level);return}
-  if(data.progress){status(data.progress);return}
+  if(data.progress){status(data.progress);job?.onProgress?.(data.progress);return}
   const item=requests.get(data.id);if(!item)return;
   requests.delete(data.id);
   if(data.details&&!data.cancelled)logLine(data.details,"ERROR");
@@ -1272,6 +1272,8 @@ function searchPage(){
 window.addEventListener("keydown",e=>{
   if(!(e.ctrlKey&&e.key.toLowerCase()==="f"))return;
   const scope=topDialog()||pages[page];if(!scope)return;
+  const sql=[...scope.querySelectorAll(".sqlBrowser")].find(x=>!x.closest("[hidden]"));
+  if(sql){e.preventDefault();sql.openSearch();return}
   const target=[...scope.querySelectorAll('input[placeholder*="検索"],input[placeholder="絞り込み"]')]
     .filter(x=>!x.closest("[hidden]")).sort((a,b)=>Number(b.placeholder.includes("横断"))-Number(a.placeholder.includes("横断")))[0];
   if(target){e.preventDefault();const details=target.closest("details");if(details)details.open=true;target.focus();target.select()}

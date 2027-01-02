@@ -314,15 +314,18 @@ internal sealed class HostWindow : FlatWindow
     }
 
     const string Origin = "https://dive.invalid/";
-    string Pick(string mode)
+    string Pick(string mode, string folder)
     {
+        string initial = Directory.Exists(folder) ? folder : "";
         if (mode == "folder")
         {
-            using (var dlg = new FolderBrowserDialog())
+            using (var dlg = new FolderBrowserDialog { SelectedPath = initial })
                 return dlg.ShowDialog(this) == DialogResult.OK ? dlg.SelectedPath : "";
         }
-        using (var dlg = new OpenFileDialog { Multiselect = mode == "files",
-            Filter = mode == "json" ? "JSON (*.json)|*.json" : "すべてのファイル (*.*)|*.*" })
+        using (var dlg = new OpenFileDialog { Multiselect = mode == "files", InitialDirectory = initial,
+            Filter = mode == "html" ? "HTML (*.html, *.htm)|*.html;*.htm" :
+                     mode == "excel" ? "Excel (*.xlsx)|*.xlsx" :
+                     mode == "json" ? "JSON (*.json)|*.json" : "すべてのファイル (*.*)|*.*" })
             return dlg.ShowDialog(this) == DialogResult.OK ? String.Join("\n", dlg.FileNames) : "";
     }
 
@@ -498,7 +501,7 @@ internal sealed class HostWindow : FlatWindow
                             using (family) families.Add(family.Name);
                     result = families;
                     break;
-                case "pick": result = Pick((string)data["mode"]); break;
+                case "pick": result = Pick((string)data["mode"], data.ContainsKey("folder") ? (string)data["folder"] : ""); break;
                 case "officeSavePath": result = SavePath(data); break;
                 case "clipboardFiles": result = Clipboard.GetFileDropList(); break;
                 case "clipboard": CopyText(data); break;

@@ -277,14 +277,14 @@ const notices=(()=>{
   function removeUpdate(){
     for(const card of cards.slice())if(card.level==="UPDATE")card.remove()
   }
-  function show(msg,level,group,actions){
+  function show(msg,level,group,actions,duration){
     const time=new Date().toLocaleString("ja-JP",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false});
     const record={msg,level:types[level]?level:"INFO",group:group==="抽出"?"ファイル抽出":group,time};
     records.unshift(record);if(records.length>100)records.pop();render();
     if(level==="UPDATE")removeUpdate();
     if(cards.length>=3)(cards.find(c=>c.level!=="ERROR")||cards[0]).remove(true);
     const node=detail(record),frames=[{opacity:0,translate:"0 16px"},{opacity:1,translate:"0 0"}];
-    let timer,remaining=level==="WARNING"?6500:level==="INFO"?4500:0;
+    let timer,remaining=duration??(level==="WARNING"?6500:level==="INFO"?4500:0);
     function remove(immediate=false){
       if(!cards.includes(item))return;
       clearTimeout(timer);cards.splice(cards.indexOf(item),1);
@@ -306,7 +306,7 @@ const notices=(()=>{
     }))));
     for(const event of ["mouseenter","mouseleave"])node.addEventListener(event,schedule);
     const parent=topDialog()||body;if(host.parentNode!==parent)parent.append(host);
-    host.append(node);animate(node,frames,215);schedule()
+    host.append(node);animate(node,frames,215);schedule();return {remove}
   }
   return {toggle,show,close,pause,removeUpdate}
 })();
