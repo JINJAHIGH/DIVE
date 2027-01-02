@@ -236,7 +236,7 @@ def 個人設定を書き出す(path, settings, startup=None, include_passwords=
     if values["SQL接続"] is None:
 
         from .sql.config import SQL設定
-        values["SQL接続"] = [asdict(s) for s in SQL設定()[0]]
+        values["SQL接続"] = [s.設定値() for s in SQL設定()[0]]
     if not include_passwords:
         values.pop("VBA候補")
     if startup is not None:

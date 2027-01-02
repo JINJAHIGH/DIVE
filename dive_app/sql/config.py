@@ -2,7 +2,7 @@
 
 import ast
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 from ..candidate_config import リテラル定義, 設定を読む
 
@@ -20,10 +20,15 @@ class Server:
     色: str = ""
 
     def __post_init__(self):
+        # 設定画面では未指定と明示選択を区別し、本番フラグに追従させる。
+        object.__setattr__(self, "指定色", self.色)
         if self.色 == "":
-            object.__setattr__(self, "色", "#ff2438" if self.production else "#234bff")
+            object.__setattr__(self, "色", "#ff2438" if self.production else "#25f565")
         elif not isinstance(self.色, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", self.色):
             raise ValueError("SQLサーバーの色を #RRGGBB 形式で指定してください。")
+
+    def 設定値(self):
+        return {**asdict(self), "色": self.指定色}
 
 
 def SQL候補(名前):

@@ -177,7 +177,7 @@ class Session:
             from .sql.config import SQL候補
             if d.get("defaults"):
                 base = preferences.GUI設定()
-            return dict(servers=[{**{k: v for k, v in asdict(server).items() if k != "保護値"},
+            return dict(servers=[{**{k: v for k, v in server.設定値().items() if k != "保護値"},
                                   "hasPassword": bool(server.保護値)}
                                  for server in self.saved_connections(base)],
                         usesDefaults=base.SQL接続 is None, suggestedAccount="OAD\\" + getuser(),
@@ -415,7 +415,7 @@ class Session:
         opts["SQLスキーマ候補"] = list(dict.fromkeys(x.strip() for x in edited["schemas"] if x.strip()))
         opts["SQL権限ロール候補"] = edited["roles"]
         value = preferences.設定を変換(opts, base)
-        if edited.get("usesDefaults") and servers == [asdict(s) for s in config.SQL設定()[0]]:
+        if edited.get("usesDefaults") and servers == [s.設定値() for s in config.SQL設定()[0]]:
             servers = None
         return replace(value, SQL接続=servers)
 
