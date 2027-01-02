@@ -487,7 +487,8 @@ function serverOptions(node,servers,compact=false){
   }
   for(const s of servers){
     const option=new Option(compact?s.name:s.name+" ("+s.address+")",s.key);
-    option.dataset.hint=(s.prod?"本番　":"")+s.address+" / "+s.auth+" 認証";
+    option.hintParts=[s.prod&&"本番",s.address,s.auth+" 認証"].filter(Boolean);
+    option.dataset.hint=option.hintParts.join(" ｜ ");
     if(rich){
       const dot=el("i","serverDot");
       dot.style.backgroundColor=serverColor(s.color,s.prod);

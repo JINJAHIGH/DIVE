@@ -400,7 +400,9 @@ function followServer(box){
     if(!frame){last=performance.now();frame=requestAnimationFrame(tick)}
   }
   function update(text,event){
-    box.textContent=text;width=box.offsetWidth;height=box.offsetHeight;
+    const option=hintSource.selectedOptions?.[0]||hintSource;
+    box.replaceChildren(...(option.hintParts||[text]).map(part=>el("span","",part)));
+    width=box.offsetWidth;height=box.offsetHeight;
     if(x!=null){x=Math.min(x,innerWidth-width-6);y=Math.min(y,innerHeight-height-6);paint()}
     move(event)
   }
