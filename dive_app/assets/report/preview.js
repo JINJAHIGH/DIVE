@@ -17,8 +17,8 @@ ReportUI.preview = function preview(parent,content,q='',language='vba'){
     const view=add(parent,'div',null,'rv-code');
     const pre=add(view,'pre');
     const map=add(view,'canvas');
-    map.width=100;map.height=500;map.tabIndex=0;map.title='本文の表示位置';
-    map.setAttribute('aria-label',map.title);
+    map.width=100;map.height=500;map.tabIndex=0;ReportUI.hint(map,'本文の表示位置');
+    map.setAttribute('aria-label','本文の表示位置');
     const rows=text.split('\n');
     map.hidden=rows.length<18;
     function drawMap(){

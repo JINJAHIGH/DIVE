@@ -129,7 +129,7 @@ function sqlRange(table,{headers,length,read,write,header=false}){
 function sqlTargets(){
   const body=el("tbody"),labels=["移行元","移行先（省略可）"];
   const table=el("table","migrationRows",el("thead","",el("tr","",...labels.map(x=>el("th","",x)))),body);
-  table.title="Excelの2列を貼り付けできます。オブジェクト名は完全一致です。";
+  table.dataset.hint="Excelの2列を貼り付けできます。オブジェクト名は完全一致です。";
   const range=sqlRange(table,{headers:labels,length:()=>body.rows.length,
     read:(i,j)=>body.rows[i].fields[j].value,write:(i,j,v)=>body.rows[i].fields[j].value=v});
   function add(a="",b=""){
@@ -189,7 +189,7 @@ function sqlTargets(){
     if(!body.rows.length||body.lastChild.fields.some(x=>x.value))add();
     range.reset();table.onedit?.()
   }),btn("全削除",()=>fill(""))),el("div","scroll sqlTargetSheet",table));
-  table.title="Excelの2列をCtrl+Vで貼り付けます。行は自動追加されます。オブジェクト名は完全一致です。";
+  table.dataset.hint="Excelの2列をCtrl+Vで貼り付けます。行は自動追加されます。オブジェクト名は完全一致です。";
   return {root,table,value,fill}
 }
 function sqlGrid(rows,titleText,other,tone,only,header=false,base=[]){
@@ -262,7 +262,7 @@ function sqlPreview(records){
       if(changed.box.checked&&r.diff==="同一")continue;
       const kind=el("span","sqlKind",r.kind||"?");kind.dataset.kind=r.kind;
       const tr=el("tr","",el("td","",kind,r.name),el("td","",r.kind),el("td","",r.diff));
-      tr.title="移行元  "+r.src+"\n移行先  "+r.dst;tr.item=r;tr.dataset.state=r.diff;tr.tabIndex=0;
+      tr.dataset.hint="移行元  "+r.src+"\n移行先  "+r.dst;tr.item=r;tr.dataset.state=r.diff;tr.tabIndex=0;
       tr.onclick=()=>show(tr).catch(fail);
       tr.onkeydown=e=>{
         const next=e.key==="ArrowUp"?tr.previousSibling:e.key==="ArrowDown"?tr.nextSibling:e.key==="Enter"?tr:null;
@@ -299,7 +299,7 @@ function sqlAudit(records,principal,base){
       glyph.dataset.status=r.判定;
       const item=btn(row(glyph,text),()=>show(i),"ghost");
       item.setAttribute("aria-label",[r.名前,r.判定,state].join(" "));
-      item.title=[r.名前,r.判定,state,r.詳細].filter(Boolean).join("\n");item.dataset.row=i;
+      item.dataset.hint=[r.名前,r.判定,state,r.詳細].filter(Boolean).join("\n");item.dataset.row=i;
       list.append(item)
     });
     const b=list.querySelector('[data-row="'+index+'"]')||list.firstChild;
@@ -334,7 +334,7 @@ function sqlCode(name,text){
     const turn=++generation;
     const data=await call("syntax",{name,rows,language:language.selectedIndex?language.value:""});
     if(turn!==generation)return;
-    language.title=data.language;tokens=data.spans;render()
+    language.dataset.hint=data.language;tokens=data.spans;render()
   }
   root.highlight=match=>{hit=match;render()};
   language.onchange=()=>color().catch(fail);
@@ -371,7 +371,7 @@ async function sqlBrowse(records,slot,compare,metadata={}){
       const r=records[i],node=el("details"),kind=el("span","sqlKind",v.種類||"?");
       kind.dataset.kind=v.種類;
       const summary=el("summary","",kind,compare?r.入力:v.名前);
-      summary.title=[labels[v.種類]||v.種類,v.名前,"変更日時  "+(v.変更日時||""),size(v).toLocaleString()+" B"].join("\n");
+      summary.dataset.hint=[labels[v.種類]||v.種類,v.名前,"変更日時  "+(v.変更日時||""),size(v).toLocaleString()+" B"].join("\n");
       summary.oncontextmenu=e=>sqlCopyMenu(e,"フォルダ名をコピー",compare?r.入力:v.名前);
       node.open=true;node.append(summary);
       for(const [name,state] of Object.entries(statuses[i])){
@@ -436,12 +436,12 @@ async function sqlBrowse(records,slot,compare,metadata={}){
           excerpt.hidden=true;display.insertBefore(excerpt,body);
           await paint()
         },"ghost");
-        button.file=i+"/"+name;button.title=name+"  "+state;button.dataset.state=state;button.oncontextmenu=e=>sqlCopyMenu(e,"ファイル名をコピー",name);buttons.push(button);node.append(button)
+        button.file=i+"/"+name;button.dataset.hint=name+"  "+state;button.dataset.state=state;button.oncontextmenu=e=>sqlCopyMenu(e,"ファイル名をコピー",name);buttons.push(button);node.append(button)
       }
       if(node.childElementCount>1)tree.append(node)
     }
     count.textContent="オブジェクト（"+tree.childElementCount+"） / 出力ファイル（"+buttons.length+"）";
-    count.title="絞り込み前　オブジェクト（"+records.length+"） / 出力ファイル（"+statuses.reduce((n,s)=>n+Object.keys(s).length,0)+"）";
+    count.dataset.hint="絞り込み前　オブジェクト（"+records.length+"） / 出力ファイル（"+statuses.reduce((n,s)=>n+Object.keys(s).length,0)+"）";
     if(buttons.length)(buttons.find(b=>b.file===selected)||buttons[0]).click();
     else display.replaceChildren(muted(compare&&!all.box.checked?"差分はありません。":"表示するファイルがありません。"))
   }
@@ -490,6 +490,7 @@ function sqlCopyMenu(e,label,text,{server=false}={}){
 function serverOptions(node,servers,compact=false){
   const rich=CSS.supports("appearance","base-select");
   node.classList.add("sqlServer");
+  setHint(node,"",{follow:()=>prefs.SQL接続先ヒント追従});
   node.replaceChildren();
   if(rich){
     const face=el("button","ghost",el("selectedcontent"));
@@ -497,8 +498,7 @@ function serverOptions(node,servers,compact=false){
   }
   for(const s of servers){
     const option=new Option(compact?s.name:s.name+" ("+s.address+")",s.key);
-    option.hintParts=[s.prod&&"本番",s.address,s.auth+" 認証"].filter(Boolean);
-    option.dataset.hint=option.hintParts.join(" ｜ ");
+    setHint(option,[s.prod&&"本番",s.address,s.auth+" 認証"].filter(Boolean));
     if(rich){
       const dot=el("i","serverDot");
       dot.style.backgroundColor=serverColor(s.color,s.prod);
@@ -594,7 +594,7 @@ function sqlForm(action,t){
   const log=btn("ログ出力",saveLog);
   let logSource="",servers=[],roles=[],prior=-1,revision=0,dismissUndo,audit=[],dirty=false,auditView,hasResult=false,readiness;
   log.disabled=true;mode.disabled=true;
-  left.title=right.title="環境プレフィックス　開発_ / UAT_ / 本番は接頭辞なし";
+  left.dataset.hint=right.dataset.hint="環境プレフィックス　開発_ / UAT_ / 本番は接頭辞なし";
   root.classList.add("sqlForm");back.hidden=true;
   function syncSelection(){
     const a=servers[src.selectedIndex],b=servers[dst.selectedIndex];
@@ -660,7 +660,7 @@ function sqlForm(action,t){
   const names=()=>[...new Set(area.value.split("\n").map(s=>s.trim()).filter(Boolean))];
   area.rows=6;area.className="mono sqlObjects";area.oninput=countLines;
   area.setAttribute("aria-label","SQLオブジェクト");
-  area.title="1行に1件入力します。ExcelのDB、スキーマ、オブジェクト名の3列も貼り付けられます。";
+  area.dataset.hint="1行に1件入力します。ExcelのDB、スキーマ、オブジェクト名の3列も貼り付けられます。";
   area.onpaste=e=>{
     const text=e.clipboardData.getData("text/plain");
     if(!text.includes("\t"))return;
@@ -758,9 +758,9 @@ function sqlForm(action,t){
       const file=await call("pick",{mode:"excel",folder:prefs.保存先});if(file)targets.fill(await request("excel",{file}))
     }),btn("Excel出力",()=>saveAs("excelSave",{paths:targets.value()})),
       btn("ひな形出力",()=>saveAs("template",{})));
-    mode.title="重複スキップとUPSERTには主キーが必要です。全件入替は移行先の全行を削除します。";
-    bkMode.title="SQL Server上に出力すると変更前の対象を別名で保存します。フォルダ出力では定義SQLとデータを保存します。";
-    dry.title="定義反映・データ入替をロールバックします。採番・外部処理・ファイルは元に戻りません。"
+    mode.dataset.hint="重複スキップとUPSERTには主キーが必要です。全件入替は移行先の全行を削除します。";
+    bkMode.dataset.hint="SQL Server上に出力すると変更前の対象を別名で保存します。フォルダ出力では定義SQLとデータを保存します。";
+    dry.dataset.hint="定義反映・データ入替をロールバックします。採番・外部処理・ファイルは元に戻りません。"
   }
   const entry=card(!grant&&!migration&&title(compare?"SQL Serverのオブジェクトを比較":"SQL Serverから取得"),
     serverRow,(compare||migration)&&second,grant&&row(fieldLabel("ロール名"),user),!migration&&bulk,
@@ -778,8 +778,8 @@ function sqlForm(action,t){
   if(migration)entry.append(row(withHelp(extract,"移行元の定義をSQLファイルに保存します。テーブルのレコードは含みません。"),
     withHelp(apply,"移行先に定義を反映します。既存のテーブルの構造は変更しません。"),
     withHelp(swap,"選んだ方式で移行元のテーブルからデータを転送します。確認画面の表示上限は転送に影響しません。"),
-    withHelp(mode,mode.title+" 追記は新しい行を追加し、UPSERTは同じ主キーの行を更新します。")),
-    row(withHelp(backup,"dry-runオフ時に移行先の全対象を変更前にバックアップします。失敗した対象は変更しません。"),withHelp(bkMode,bkMode.title),space(),withHelp(dry,dry.title)));
+    withHelp(mode,mode.dataset.hint+" 追記は新しい行を追加し、UPSERTは同じ主キーの行を更新します。")),
+    row(withHelp(backup,"dry-runオフ時に移行先の全対象を変更前にバックアップします。失敗した対象は変更しません。"),withHelp(bkMode,bkMode.dataset.hint),space(),withHelp(dry,dry.dataset.hint)));
   if(!grant)entry.append(end(back,compare&&btn("クリア",clear),migration&&btn("対象の確認",()=>perform("preview")),start));
   ctrlEnter(migration?targets.table:area,()=>start.click());
   const meter=el("progress"),progressLabel=muted(""),progress=row(progressLabel,space(),meter);
@@ -830,7 +830,7 @@ function sqlForm(action,t){
         job.onProgress=message=>{
           const match=/^(\d+)\s+(\d+)\s*(.*)$/.exec(message);
           if(!match)return;
-          meter.max=Number(match[2])||1;meter.value=Number(match[1]);meter.title=match[3];
+          meter.max=Number(match[2])||1;meter.value=Number(match[1]);meter.dataset.hint=match[3];
           progressLabel.textContent=(compare?"比較中  ":"")+match[1]+" / "+match[2]+"  "+match[3].slice(0,26)
         };
         const time=recordTime();

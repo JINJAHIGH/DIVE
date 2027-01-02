@@ -113,7 +113,7 @@ function makeSidebar(){
     const first=pinned===undefined;
     pinned=fixed;expanded=open;rail.hidden=!fixed;
     const label=!open?"サイドバーを展開する":fixed?"固定を解除して折りたたむ":"サイドバーを固定する";
-    toggle.title=label;toggle.setAttribute("aria-label",label);
+    toggle.dataset.hint=label;toggle.setAttribute("aria-label",label);
     toggle.replaceChildren(icon(open?"thumbtack":"chevron-right"));draw(toggle.firstChild);
     toggle.classList.toggle("pinned",fixed);
     if(open&&!fixed)toggle.firstChild.style.transform="rotate(32deg)";

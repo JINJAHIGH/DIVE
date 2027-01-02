@@ -29,6 +29,11 @@ dialog.guide{width:min(820px,92vw);height:min(650px,90vh);overflow:hidden}
 .guideBody a{color:var(--a)}
 .guideBody th{background:var(--hover);position:static}
 .hintBox{position:fixed;z-index:200;max-width:min(440px,75vw);max-height:50vh;overflow:hidden;pointer-events:none;background:var(--paper);border:1px solid var(--line);box-shadow:var(--shadow);border-radius:6px;padding:5px 9px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.93em}
+.hintBox[popover]{margin:0;inset:auto;color:var(--text)}
+.hintBox.followingHint{inset:0 auto auto 0;margin:0;width:max-content}
+.hintBox.hintParts{display:flex;align-items:center}
+.hintParts>span+span{border-left:1px solid #9298a3;margin-left:8px;padding-left:8px}
+.hintParts>span:last-child{flex:none}
 .withHelp{display:inline-flex;align-items:center;gap:3px;min-width:0;max-width:100%}
 .withHelp .helpTip{flex:none}
 .helpTip.ghost{padding:0 3px;min-height:20px;color:var(--dim)}

@@ -99,7 +99,7 @@ function hubColors(input,choices,changed){
     const b=btn(icon("check"),()=>{input.value=color;input.onchange()},"colorChoice");
     const [r,g,blue]=color.slice(1).match(/../g).map(channel=>parseInt(channel,16));
     b.style.setProperty("--mark",Math.max(r,g,blue)+Math.min(r,g,blue)>320||g>190?"#181818":"white");
-    b.style.background=color;b.value=color;b.title=name+"  "+color;b.setAttribute("aria-label",name);palette.append(b)
+    b.style.background=color;b.value=color;b.dataset.hint=name+"  "+color;b.setAttribute("aria-label",name);palette.append(b)
   }
   palette.append(el("label","customColor",icon("circle-dot"),"カスタム…",input),label);
   show();return {palette,show}
@@ -393,7 +393,7 @@ function settings(log=false,background=null){
   const general=group(0,"起動とアップデート"),startup=check("").box;
   startup.disabled=true;
   const startupReady=call("startup").then(v=>{startWas=v;startup.checked=v;startup.disabled=false}).catch(()=>{
-    startup.title="Windowsの自動起動設定を読み込めません。"
+    startup.dataset.hint="Windowsの自動起動設定を読み込めません。"
   });
   option(general,"arrows-rotate","アップデートの自動確認","バックグラウンドで定期的にアップデートを確認します。",field("自動更新確認"));
   option(general,"power-off","PC立ち上げ時に起動","Windowsへのサインイン時にDIVEを起動します。",startup,"green");
@@ -440,6 +440,7 @@ function settings(log=false,background=null){
   const showColor=colors.show;
   appearance.append(el("div","field row","アクセントカラー",colors.palette));
   toggle(appearance,"アニメーション","アニメーションを有効にする",true);
+  toggle(appearance,"SQL接続先ヒント追従","SQL接続先のヒントをカーソルに追従させる",true);
   for(const k of instant)if(k!=="アクセントカラー")fields[k].onchange=()=>applyNow([k]);
   const fonts=group(1,"フォントとサイズ");
   let fontsReady;
@@ -498,7 +499,7 @@ function settings(log=false,background=null){
   };
   for(const [key,label] of Object.entries(labels)){
     const x=field(key);x.placeholder=init.defaults[key];x.dataset.commit="true";
-    if(key==="権限ログ名")x.title="権限設定の証跡をMarkdown形式（.md）で保存します。";
+    if(key==="権限ログ名")x.dataset.hint="権限設定の証跡をMarkdown形式（.md）で保存します。";
     patterns.append(el("label","field",label,x))
   }
   patterns.append(muted("任意の文字に {filename} ファイル名、{stem} 拡張子なし、{ext} 拡張子、{user} ユーザー名、{YYYYMMDD} 日付、{HHmmss} 時刻を組み合わせます。空欄は既定名を使用します。"));
@@ -600,7 +601,7 @@ function settings(log=false,background=null){
   about.append(aboutLogo,el("strong","","DIVE"),el("div","","Development, Inspection & Versioning Environment"),
     muted("バージョン "+init.version),date,update,result);
   const replay=primary("起動アニメーションを再生",()=>{close();setTimeout(()=>anchor("replay"),230)});
-  replay.title="設定を保存せずに閉じて、起動アニメーションを1回再生します。ドラッグで移動、クリックかEscで終了できます。";
+  replay.dataset.hint="設定を保存せずに閉じて、起動アニメーションを1回再生します。ドラッグで移動、クリックかEscで終了できます。";
   pages[7].append(replay);
   option(group(7,"システム"),"window-restore","GPU 描画","変更は再起動後に反映されます。",field("GPU描画"));
   async function connectionEditor(defaults=false){

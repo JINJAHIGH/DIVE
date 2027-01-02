@@ -29,9 +29,9 @@ function officeMap(container,table,rows,notes,indexes,side=null,next=null){
   const canvas=el("canvas","diffMap"),frame=el("div","mapWindow"),grip=el("div","mapGrip");
   const box=el("div","mapBox"+(side===0?" oldMap":""),canvas,frame,grip);
   canvas.width=98;canvas.height=680;canvas.tabIndex=0;
-  canvas.title="赤は削除、緑は追加、黄色はコメント。クリック、ドラッグ、またはキーで移動";
+  canvas.dataset.hint="赤は削除、緑は追加、黄色はコメント。クリック、ドラッグ、またはキーで移動";
   canvas.setAttribute("aria-label","差分のミニマップ");
-  grip.title="ドラッグして幅を変更";
+  grip.dataset.hint="ドラッグして幅を変更";
   officeResize(grip,box,"--mapSize",side!==0);
   const ctx=canvas.getContext("2d"),length=indexes.length,step=canvas.height/Math.max(length,1);
   const marks=new Set();
@@ -112,7 +112,7 @@ function officeCopy(rows,groups,spans,layout,range=null){
 }
 function officeNotesArea(panel,notes,memory){
   const handle=el("div","notesSizer"),summary=panel.firstChild;
-  handle.title="ドラッグしてコメント一覧の幅を変更";
+  handle.dataset.hint="ドラッグしてコメント一覧の幅を変更";
   panel.append(handle);panel.open=!!memory.open;
   panel.style.width=(memory.width||490)+"px";
   handle.onpointerdown=e=>{
@@ -203,7 +203,7 @@ function officeKey(nodes,action){
 document.addEventListener("click",async e=>{
   const target=e.target.closest("#status,.logText");
   if(!e.ctrlKey||!target)return;
-  let text=target.title||target.textContent,position;
+  let text=target.dataset.hint||target.textContent,position;
   if(target.matches(".logText")){
     const range=document.caretRangeFromPoint(e.clientX,e.clientY);
     if(!range||!target.contains(range.startContainer))return;
@@ -343,7 +343,7 @@ function extractFind(files,context,jump){
     target.options[1].disabled=sheet;
     if(sheet&&target.value==="VBAソース")target.selectedIndex=0;
     const cells=sheet||["値","数式"].includes(target.value);
-    order.disabled=!cells;order.title=cells?"":"値・数式またはシートを選択すると変更できます";
+    order.disabled=!cells;setHint(order,cells?"":"値・数式またはシートを選択すると変更できます");
     whole.lastChild.textContent=cells?"セル内容が完全に一致":"行全体が一致";
     all.disabled=prev.disabled=next.disabled=!query.value
   }
@@ -525,7 +525,7 @@ function compareSheet(rows,grid,edit,entries){
         const pos={side:"diff",line,...(line!==end||b>a?{start_column:a,end_line:end,end_column:b}:{})};
         const notes=entries.filter(e=>e.pos.side==="diff"&&e.pos.line===line&&e.pos.start_column===pos.start_column&&e.pos.end_column===pos.end_column);
         const cell=el("span",notes.length?"sheetValue annotated":"sheetValue",v);
-        cell.tabIndex=0;cell.title=notes.map(e=>e.note.text).join("\n")||"右クリックでコメント";
+        cell.tabIndex=0;cell.dataset.hint=notes.map(e=>e.note.text).join("\n")||"右クリックでコメント";
         cell.onclick=()=>{
           const raw=j<3?JSON.stringify({番地:r.address,項目:r.kind,状態:values[i][2],基準:values[i][3],比較対象:values[i][4]},null,2):v;
           ReportUI.preview(details,raw,"",j<3?"json":"");
@@ -657,7 +657,7 @@ function officePreview(view,files,remembered=new Map()){
         const part=el("span");officePaint(part,s,data.spans[i]);
         frag.append(el("span","ln",String(i+1)),part,"\n")
       });
-      pre.replaceChildren(frag);language.title=data.language
+      pre.replaceChildren(frag);language.dataset.hint=data.language
     }
     language.onchange=paint;bar.append(language);
     field.addEventListener("input",()=>{if(!field.value)paint().catch(fail)});
@@ -690,7 +690,7 @@ function officeTree(items,details,chosen,collapsed,onpick,context){
       if(color)tag.style.color=color;
       const button=btn(tag,()=>onpick(index),"ghost");
       button.append(info.title||path.at(-1),"　"+state,notes.length?"　●":"");
-      button.title=[name,state,...notes.map(({note})=>note.text)].join("\n");
+      button.dataset.hint=[name,state,...notes.map(({note})=>note.text)].join("\n");
       button.classList.toggle("active",index===chosen);
       button.oncontextmenu=e=>{e.preventDefault();context(index)};
       buttons.set(index,button);parent.append(button)
@@ -721,7 +721,7 @@ function officeSources(sources,enabled,change){
       slider.style.translate="0 "+all.offsetTop+"px";slider.style.height=all.offsetHeight+"px";
       const previous=options.offsetWidth;
       options.replaceChildren(...files.map(f=>{
-        const one=check(f,enabled.has(f));one.title=f;
+        const one=check(f,enabled.has(f));one.dataset.hint=f;
         one.box.onchange=()=>{one.box.checked?enabled.add(f):enabled.delete(f);refresh();change()};
         return one
       }));
@@ -744,7 +744,7 @@ function officeSources(sources,enabled,change){
 }
 function officeSplit(list,content){
   const grip=el("div","officeSizer"),layout=el("div","officeSplit",list,grip,content);
-  grip.title="ドラッグして一覧の幅を調整";
+  grip.dataset.hint="ドラッグして一覧の幅を調整";
   grip.onpointerdown=e=>{
     grip.setPointerCapture(e.pointerId);
     grip.onpointermove=p=>{

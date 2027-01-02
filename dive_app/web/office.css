@@ -103,8 +103,8 @@
 .projectSlot{flex:1}
 .extractProject strong{white-space:nowrap}
 .extractProject span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.extractFind>.ghost{width:34px;height:34px;border-radius:50%;color:var(--a);background:var(--hover)}
-.extractFind>.ghost:hover{background:var(--a);color:white}
+.extractFind>.ghost{width:34px;height:34px;border-radius:50%;color:var(--dim);background:transparent}
+.extractFind>.ghost:hover{background:color-mix(in srgb,var(--text) 7%,transparent);color:var(--text)}
 dialog.extractSearch{width:min(610px,94vw);padding:18px 22px 22px;border-radius:18px}
 .extractSearch::backdrop{background:#1020401a;backdrop-filter:none}
 .extractSearch>.stack{gap:16px}

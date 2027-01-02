@@ -34,7 +34,7 @@ async function openLogWindow(){
 }
 function status(text,error=false){
   const label=$("#status");
-  label.textContent=String(text).split("\n")[0];label.title=String(text);
+  label.textContent=String(text).split("\n")[0];label.dataset.hint=String(text);
   logLine(text,error===true?"ERROR":error||"INFO")
 }
 function toast(text,error=false,actions=[],duration){
@@ -187,7 +187,7 @@ function draw(svg){
     svg.setAttribute("viewBox","0 0 "+w+" "+h);svg.innerHTML='<path d="'+path+'"/>';
   }
 }
-function ib(key,label,fn){const b=btn(icon(key),fn,"ghost");b.title=label;b.setAttribute("aria-label",label);return b}
+function ib(key,label,fn){const b=btn(icon(key),fn,"ghost");setHint(b,label);b.setAttribute("aria-label",label);return b}
 function input(hint="",v="",area=false){
   const x=el(area?"textarea":"input","fill");x.placeholder=hint;x.value=v;x.setAttribute("aria-label",hint);x.spellcheck=false;return x
 }
@@ -274,6 +274,7 @@ function draggableTabTrack(bar){
   bar.onpointerdown=e=>{
     const pressed=e.target.closest("button.active:enabled");
     if(!pressed||e.button||!e.isPrimary||drag)return;
+    e.preventDefault();
     const rect=plate.getBoundingClientRect();
     drag={id:e.pointerId,pressed,x:e.clientX,y:e.clientY,dx:e.clientX-rect.left,dy:e.clientY-rect.top,
       inset:parseFloat(getComputedStyle(bar).paddingLeft)};
@@ -494,7 +495,7 @@ function picker(items,onpick){
     items.forEach((text,i)=>{
       if(!text.toLowerCase().includes(filter.value.toLowerCase()))return;
       const b=btn(text,()=>{current?.classList.remove("active");current=b;b.classList.add("active");return onpick(i)},"ghost");
-      b.title=text;list.append(b)
+      b.dataset.hint=text;list.append(b)
     });
   }
   filter.oninput=fill;fill();list.firstChild?.click();return stack(filter,list);
@@ -630,7 +631,7 @@ function diffTable(rows,name="差分",annotate,options={}){
     const tick=++generation;
     const data=await call("syntax",{name,rows,language:lang.selectedIndex?lang.value:""});
     if(tick!==generation)return;
-    spans=data.spans;lang.title=data.language;fill(true);repaint();root.refreshSide?.()
+    spans=data.spans;lang.dataset.hint=data.language;fill(true);repaint();root.refreshSide?.()
   }
   lang.onchange=()=>{options.onLanguage?.(lang.selectedIndex?lang.value:"");color().catch(fail)};
   changes.box.onchange=()=>{options.onChanges?.(changes.box.checked);fill()};
@@ -697,7 +698,7 @@ function historyPanel(key,panel,restore){
       const o=r.options,paths=o.paths.split("\n").filter(Boolean);
       const full=[o.connection&&"接続先："+o.connection,o.keyword&&"検索語："+o.keyword,...paths,o.output&&"出力先："+o.output].filter(Boolean).join("\n");
       const short=(o.keyword?"「"+o.keyword+"」 ":"")+(paths[0]?.split(/[\\/]/).pop()||"—")+(paths.length>1?" ほか"+(paths.length-1)+"件":"");
-      const label=el("span","",detail.box.checked?full:short);label.title=full;
+      const label=el("span","",detail.box.checked?full:short);label.dataset.hint=full;
       return [r.time.replace("T"," "),r.mode,label,r.count,r.status]
     }));
     table.classList.add("officeHistory");
@@ -897,7 +898,7 @@ function comparePage(){
     return data
   }
   const mode=select(["自動","Officeファイル","通常ファイル"]),ignore=check("VBA保存差分を無視",prefs.VBA保存差分を無視),sheets=check("シートを含む",prefs.シートを含む);
-  mode.title="自動：対応するOfficeファイルはVBAや設定を比較します。\nOfficeファイル：対応するOfficeファイルのみ比較します。\n通常ファイル：Officeファイルもバイナリとして比較します。";
+  mode.dataset.hint="自動：対応するOfficeファイルはVBAや設定を比較します。\nOfficeファイル：対応するOfficeファイルのみ比較します。\n通常ファイル：Officeファイルもバイナリとして比較します。";
   const load=pathCard("保存した比較を読み込む",false,"比較HTMLまたは比較結果フォルダ"),fileOut=stack(),textOut=stack();
   const restored=restoredOptions(()=>{sheets.box.checked=prefs.シートを含む;ignore.box.checked=prefs.VBA保存差分を無視});
   window.addEventListener("preferences",()=>{if(restored.hidden)restored.reset()});
@@ -1112,7 +1113,7 @@ function comparePage(){
       const [a,b]=data.pair;
       left.selectedIndex=a;right.replaceChildren();
       for(const [i,label] of labels.entries())if(!data.legacy||data.targets.includes(i))right.add(new Option(label,String(i)));
-      right.value=String(b);left.title=data.files[a];right.title=data.files[b];
+      right.value=String(b);left.dataset.hint=data.files[a];right.dataset.hint=data.files[b];
       dateLeft.textContent=data.timestamps[a]||"—";dateRight.textContent=data.timestamps[b]||"—";
       const ages=[dateLeft,dateRight];
       ages.forEach((v,i)=>{v.className="muted";if(data.timestamps[a]&&data.timestamps[b]&&data.timestamps[a]!==data.timestamps[b])v.classList.add(v.textContent<ages[1-i].textContent?"older":"newer")});

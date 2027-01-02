@@ -18,7 +18,7 @@ function windowChanged(state){
     const max=$("#actions .maximize"),large=state==="Maximized";
     body.classList.toggle("maximized",large);
     if(max&&max.dataset.state!==state){
-      max.dataset.state=state;max.title=large?"元に戻す":"最大化";max.setAttribute("aria-label",max.title);
+      max.dataset.state=state;max.dataset.hint=large?"元に戻す":"最大化";max.setAttribute("aria-label",max.dataset.hint);
       max.replaceChildren(icon(large?"window-restore":"window-maximize"))
     }
     if(wasHidden)requestAnimationFrame(()=>{
@@ -108,7 +108,7 @@ function openPage(key){
   ensurePage(key);
   for(const k in pages)pages[k].hidden=k!==key;
   page=key;sidebar.selectPage(key);heading();route.remember();
-  if(starting&&!active)$("#status").textContent=$("#status").title="準備完了"
+  if(starting&&!active)$("#status").textContent=$("#status").dataset.hint="準備完了"
 }
 function preparePages(){
   const queue=["compare","search","git"];
@@ -221,7 +221,7 @@ const notices=(()=>{
     const {msg,level}=record,[label,key]=types[level];
     const brief=msg.trim().replace(/\s+/g," ");
     const text=el("div","noticeBody",full?msg:brief.length>155?brief.slice(0,154)+"…":brief);
-    text.title=msg;
+    text.dataset.hint=msg;
     text.onclick=async e=>{
       if(e.ctrlKey){
         const path=await call("pathLocation",{text:msg});
@@ -362,16 +362,22 @@ function copied(source){
   paint("check");
   copyTimers.set(svg,setTimeout(()=>{paint(original);delete svg.dataset.copySource},2300))
 }
-let hintBox,hintSource;
+// 文字列または区切り付きの項目を表示。追従は部品ごとに指定できる。
+function setHint(node,content,{follow=false}={}){
+  node.removeAttribute("title");
+  node.hintParts=Array.isArray(content)?content:null;
+  node.dataset.hint=node.hintParts?content.join(" ｜ "):content;
+  node.hintFollow=follow
+}
+ReportUI.setHint=setHint;
+let hintBox,hintSource,follower;
 function helpTip(text){
-  const b=ib("circle-question",text,()=>showHint(b));b.classList.add("helpTip");b.removeAttribute("title");b.dataset.hint=text;return b
+  const b=ib("circle-question",text,()=>showHint(b));b.classList.add("helpTip");return b
 }
 function withHelp(control,text){
   return el("div","withHelp",control,helpTip(text))
 }
-// 接続先では同じ吹き出しを使い回し、行をまたいでも追従速度を保つ。
-let serverHint;
-function followServer(box){
+function followPointer(box){
   let frame=0,last=0,x,y,vx=0,vy=0,tx,ty,width,height;
   function paint(){box.style.translate=x+"px "+y+"px"}
   function tick(now){
@@ -399,9 +405,7 @@ function followServer(box){
     if(x==null||!motion()){x=tx;y=ty;vx=vy=0;paint();return}
     if(!frame){last=performance.now();frame=requestAnimationFrame(tick)}
   }
-  function update(text,event){
-    const option=hintSource.selectedOptions?.[0]||hintSource;
-    box.replaceChildren(...(option.hintParts||[text]).map(part=>el("span","",part)));
+  function update(event){
     width=box.offsetWidth;height=box.offsetHeight;
     if(x!=null){x=Math.min(x,innerWidth-width-6);y=Math.min(y,innerHeight-height-6);paint()}
     move(event)
@@ -409,7 +413,7 @@ function followServer(box){
   function remove(){
     cancelAnimationFrame(frame);
     document.removeEventListener("pointermove",move);
-    box.remove();serverHint=null
+    box.remove();follower=null
   }
   function leave(){
     cancelAnimationFrame(frame);
@@ -425,45 +429,59 @@ function followServer(box){
     box.animate(Array.from({length:31},(_,i)=>{
       const t=i/100;
       return {scale:i===30?1:1-Math.exp(-15*t)*(Math.cos(w*t)+15/w*Math.sin(w*t)),opacity:i/30}
-    }),{duration:300,id:"serverHintIn"})
+    }),{duration:300,id:"hintIn"})
   }
   return {update,leave,remove}
 }
 function hideHint(){
-  if(serverHint)serverHint.remove();
+  if(follower)follower.remove();
   else hintBox?.remove();
   hintBox=hintSource=null
 }
+function hintOwner(node){
+  return node?.closest?.("select[data-hint]")||node
+}
 function showHint(source,event){
   if(source&&document.querySelector(".sqlCopyMenu:popover-open"))return;
-  if(hintSource===source||(!source&&!hintSource))return;
-  const text=source?.dataset.hint||source?.title;
-  const follow=text&&event&&event.pointerType!=="touch"&&source.matches("select.sqlServer,.sqlServer option");
-  if(follow&&serverHint&&hintSource?.closest(".sqlServer")===source.closest(".sqlServer")){
-    hintSource=source;serverHint.update(text,event);return
+  if(!source&&!hintSource)return;
+  if(!source||source.closest("#sidebar nav"))return hideHint();
+  const owner=hintOwner(source),option=source.selectedOptions?.[0];
+  const content=option?.hintParts?option:source;
+  const text=content.dataset.hint;
+  if(!text)return hideHint();
+  const setting=owner.hintFollow;
+  const follow=event&&event.pointerType!=="touch"&&(typeof setting==="function"?setting():setting);
+  // 下の選択肢へ移るときも同じ吹き出しと速度を維持する。
+  const reuse=follow&&follower&&hintSource&&hintOwner(hintSource)===owner;
+  if(hintSource===source&&hintBox?.isConnected)return;
+  if(!reuse){
+    hideHint();
+    hintBox=el("div","hintBox");
+    hintBox.setAttribute("role","tooltip");
+    (topDialog()||body).append(hintBox);
+    if((follow||source.matches("option"))&&hintBox.showPopover){
+      hintBox.popover="manual";hintBox.showPopover()
+    }
   }
-  hideHint();
-  if(!text||source.closest("#sidebar nav"))return;
-  hintSource=source;hintBox=el("div","hintBox",text);
-  (topDialog()||body).append(hintBox);
-  if((follow||source.matches("option"))&&hintBox.showPopover){
-    hintBox.popover="manual";hintBox.showPopover()
-  }
+  hintSource=source;
+  hintBox.classList.toggle("hintParts",!!content.hintParts);
+  if(content.hintParts)hintBox.replaceChildren(...content.hintParts.map(part=>el("span","",part)));
+  else hintBox.textContent=text;
   if(follow){
-    hintBox.classList.add("serverHint");
-    serverHint=followServer(hintBox);serverHint.update(text,event);return
+    hintBox.classList.add("followingHint");
+    follower??=followPointer(hintBox);follower.update(event);return
   }
   const r=source.getBoundingClientRect(),h=hintBox.offsetHeight;
   hintBox.style.left=Math.max(4,Math.min(event?.clientX??r.left,innerWidth-hintBox.offsetWidth-6))+"px";
   const y=event?.clientY??r.bottom;
   hintBox.style.top=(y+h+21>innerHeight?Math.max(4,(event?.clientY??r.top)-h-5):y+(event?16:5))+"px"
 }
-document.addEventListener("pointerover",e=>showHint(e.target.closest("[data-hint],[title]"),e));
+document.addEventListener("pointerover",e=>showHint(e.target.closest("[data-hint]"),e));
 document.addEventListener("pointerout",e=>{
   if(!hintSource||hintSource.contains(e.relatedTarget))return;
-  if(serverHint&&motion()){
-    if(e.relatedTarget?.closest?.(".sqlServer")===hintSource.closest(".sqlServer"))return;
-    serverHint.leave();hintSource=hintBox=null
+  if(follower&&motion()){
+    if(hintOwner(e.relatedTarget)===hintOwner(hintSource))return;
+    follower.leave();hintSource=hintBox=null
   }else hideHint()
 });
 window.addEventListener("blur",hideHint);

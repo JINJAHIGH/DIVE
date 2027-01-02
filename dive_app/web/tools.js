@@ -21,9 +21,9 @@ function gitPage(){
   function histories(rows){
     stored=rows;
     recent.replaceChildren(new Option("最近のリポジトリ",""),...rows.map(r=>new Option(r.options.paths.split(/[\\/]/).pop(),r.options.paths)));
-    for(const opt of recent.options)opt.title=opt.value;
+    for(const opt of recent.options)opt.dataset.hint=opt.value;
     if(rows.length)recent.add(new Option("履歴を管理…","__manage__"));
-    recent.value=currentRepo;recent.title=currentRepo
+    recent.value=currentRepo;recent.dataset.hint=currentRepo
   }
   call("history",{page:"git"}).then(histories).catch(fail);
   function request(action,extra={}){return call("git",{action,repo:currentRepo,lazy:true,...extra})}
@@ -335,7 +335,7 @@ function gitPage(){
       }
       filters.forEach((c,i)=>{
         if(!c.querySelector("small"))c.append(el("small"));
-        c.lastChild.textContent="("+counts[i]+")";c.title=counts[i]+" 件"
+        c.lastChild.textContent="("+counts[i]+")";c.dataset.hint=counts[i]+" 件"
       });
       if(!entries.some(r=>r.path===focusPath&&!r.tr.hidden)){
         const first=entries.find(r=>!r.tr.hidden);
@@ -381,16 +381,16 @@ function gitPage(){
       mark.disabled=r.conflict!=null;mark.checked=!mark.disabled&&prior!==false;
       mark.indeterminate=mark.checked&&r.work!=null&&r.staged!=null&&r.index!=null&&prior!==true;
       mark.setAttribute("aria-label",r.path+" をコミット対象にする");
-      mark.title=mark.indeterminate?"ステージ済みの内容のみ選択中。クリックで変更全体を選択します。":"";
+      mark.dataset.hint=mark.indeterminate?"ステージ済みの内容のみ選択中。クリックで変更全体を選択します。":"";
       mark.onchange=()=>{
-        if(mark.title){mark.checked=true;mark.title=""}
+        if(mark.dataset.hint){mark.checked=true;mark.dataset.hint=""}
         remembered.set(r.path,mark.checked);filter()
       };
-      const b=btn(r.label,()=>choose(r),"ghost fill gitName");b.title=r.label;
+      const b=btn(r.label,()=>choose(r),"ghost fill gitName");b.dataset.hint=r.label;
       const [glyph,state]=({M:["pen-to-square","変更"],U:["circle-exclamation","競合"],A:["square-plus","追加"],D:["square-minus","削除"],
         "?":["circle-question","未追跡"],R:["right-left","名前の変更"],C:["copy","コピー"],T:["file-code","種類の変更"]})[r.kind]||["file-lines",r.kind];
       const badge=el("span","gitKind",icon(glyph));
-      badge.dataset.kind=r.kind;badge.title=state;badge.setAttribute("aria-label",state);
+      badge.dataset.kind=r.kind;badge.dataset.hint=state;badge.setAttribute("aria-label",state);
       r.tr=row(mark,b,badge);r.tr.oncontextmenu=e=>{e.preventDefault();menu(r)};
       b.onkeydown=e=>{
         if(e.key===" "){e.preventDefault();mark.click()}
@@ -403,7 +403,7 @@ function gitPage(){
     }
     function bulk(yes){
       for(const r of entries)if(!r.mark.disabled&&!r.tr.hidden){
-        r.mark.checked=yes;r.mark.indeterminate=false;r.mark.title="";remembered.set(r.path,yes)
+        r.mark.checked=yes;r.mark.indeterminate=false;r.mark.dataset.hint="";remembered.set(r.path,yes)
       }
       filter()
     }
@@ -480,7 +480,7 @@ function gitPage(){
       d.commits=commits;historyList.replaceChildren();
       commits.forEach((c,index)=>{
         const b=btn(c.件名,()=>selectCommit(c,index),"ghost gitHistoryItem");
-        b.append(muted(c.ID.slice(0,8)+"　"+c.作成者),muted(c.日時));b.title=c.ID;
+        b.append(muted(c.ID.slice(0,8)+"　"+c.作成者),muted(c.日時));b.dataset.hint=c.ID;
         b.ondblclick=()=>metadata(c,index).catch(fail);
         historyList.append(b)
       });
@@ -546,7 +546,7 @@ function gitPage(){
         restore.disabled=blocked;
         stashFiles.replaceChildren(row(restore,btn("削除",()=>change("drop","退避を削除",{index,name:s.参照+" "+s.件名},s.参照))),itemsList("stashFiles",values))
       },"ghost");
-      b.title=s.ID;stashList.append(b)
+      b.dataset.hint=s.ID;stashList.append(b)
       })
     }
     stash.replaceChildren(stashList,restoreIndex,stashFiles,memo,row(untracked,put));

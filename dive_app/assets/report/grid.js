@@ -1,6 +1,11 @@
 // All report data is untrusted. Render values as text, never as markup.
 const ReportUI = (() => {
   const string = v => v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+  // 単体HTMLではブラウザーの説明を使い、アプリ内では共通のヒントに任せる。
+  function hint(node,text){
+    if(ReportUI.setHint)ReportUI.setHint(node,text);
+    else node.title=text;
+  }
   function add(parent, tag, label, cls) {
     const node = document.createElement(tag);
     if (label != null) node.textContent = string(label);
@@ -84,7 +89,7 @@ const ReportUI = (() => {
         box.checked = checked.has(v);
         box.onchange = () => {box.checked ? checked.add(v) : checked.delete(v); paint()};
         label.append(' '+(v || '（空白）'));
-        label.title = v;
+        hint(label,v);
       }
     }
     list.onscroll = paint;
@@ -186,7 +191,8 @@ const ReportUI = (() => {
     headers.forEach((title,j)=>{
       add(cols,'col');width(j,widths[j]);
       const th=add(head,'th'), label=add(th,'span',title);
-      th.title='右クリックで並べ替え・絞り込み、ダブルクリックで列幅指定';
+      const help='右クリックで並べ替え・絞り込み、ダブルクリックで列幅指定';
+      hint(th,help);
       th.onmousedown=e=>{if(!e.button){wrap.focus({preventScroll:true});pick(e,-1,j)}};
       const resize=()=>{const w=Number(prompt('列幅（px）',widths[j]));if(Number.isFinite(w)&&w>0)width(j,w)};
       th.ondblclick=resize;
@@ -203,7 +209,7 @@ const ReportUI = (() => {
         grip.onpointermove=ev=>width(j,w+ev.clientX-x);
         grip.onlostpointercapture=()=>grip.onpointermove=null;
       };
-      label.title=title+'　'+th.title;
+      hint(label,title+'　'+help);
     });
     function render(){
       selected.clear();anchor=drag=null;
@@ -213,7 +219,7 @@ const ReportUI = (() => {
       headers.forEach((name,j)=>{
         const label=head.children[j].firstChild;
         label.textContent=name+(sort===j?(direction===1?' ↑':' ↓'):'');
-        if(filters.has(j))add(label,'b','', 'rv-filter').title='絞り込み中';
+        if(filters.has(j))hint(add(label,'b','', 'rv-filter'),'絞り込み中');
       });
       prev.hidden=next.hidden=visible.length<=size;
       prev.disabled=!page;next.disabled=(page+1)*size>=visible.length;
@@ -223,9 +229,9 @@ const ReportUI = (() => {
         const tr=add(body,'tr');
         headers.forEach((_,c)=>{
           const td=add(tr,'td',value(i,c)),r=page*size+k;
-          td.title=value(i,c);
+          hint(td,value(i,c));
           if (headers[c]==='状態') {
-            const fill={'追加':'#27b87455','削除':'#ec516755','変更':'#edb32055'}[td.title];
+            const fill={'追加':'#27b87455','削除':'#ec516755','変更':'#edb32055'}[value(i,c)];
             if(fill)td.style.backgroundColor=fill;
           }
           td.onmousedown=e=>{if(!e.button){wrap.focus({preventScroll:true});pick(e,r,c)}};
@@ -245,5 +251,5 @@ const ReportUI = (() => {
     }
     return {field,reveal,find:q=>{field.value=q;query=q.toLowerCase();refresh()}};
   }
-  return {grid,add,button,search,copy,string};
+  return {grid,add,button,search,copy,string,hint};
 })();

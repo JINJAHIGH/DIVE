@@ -40,7 +40,7 @@ h1 svg{width:26px;height:28px}
 #actions .close:hover{background:#d42f36;color:#fff}
 .bar.vertical{flex-flow:column nowrap;align-items:stretch;width:100%}
 .bar.vertical button{justify-content:flex-start;min-height:33px}
-.bar{font:var(--ui-font);padding:3px;background:var(--side);border-radius:9px;gap:2px;position:relative;align-self:start;max-width:100%;flex-wrap:wrap}
+.bar{user-select:none;font:var(--ui-font);padding:3px;background:var(--side);border-radius:9px;gap:2px;position:relative;align-self:start;max-width:100%;flex-wrap:wrap}
 .bar .track{border-radius:7px}
 .bar button{font-weight:600;line-height:1.5;border-radius:8px;min-height:25px;padding:2px 13px;color:var(--dim);font-size:.94em;position:relative}
 .bar button:enabled:not(.active):hover{background:color-mix(in srgb,var(--text) 5%,transparent)}
